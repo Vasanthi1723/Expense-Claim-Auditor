@@ -13,7 +13,7 @@ from core.database import (
     get_claim_by_id, load_claims, load_fake_receipts, load_original_receipts, load_policy,
 )
 from core.extractor import ExtractionError
-from core.models import Category, ClaimStatus, Outcome
+from core.models import Category, ClaimStatus, ItemKind, Outcome
 from views import upload
 from views.policy import find_rule_problem
 from views.receipt import lines_to_table, table_to_lines
@@ -184,8 +184,10 @@ def test_filling_a_value_does_not_clear_its_warning():
 def test_line_items_table():
     items = fake(6).line_items
     assert table_to_lines(lines_to_table(items)) == items
-    table = pd.DataFrame({"Description": ["Tea", None, None], "Amount": [None, 20, None]})
-    assert [(x.description, x.amount) for x in table_to_lines(table)] == [("Tea", None), ("", 20)]
+    table = pd.DataFrame({"Description": ["Tea", None, None], "Amount": [None, 20, None],
+                          "Kind": ["Food", None, None]})
+    assert [(x.description, x.amount, x.kind) for x in table_to_lines(table)] == [
+        ("Tea", None, ItemKind.FOOD), ("", 20, ItemKind.OTHER)]
     assert table_to_lines(lines_to_table([])) == []
 
 
@@ -347,3 +349,13 @@ def test_receipt_text_cannot_change_the_page_formatting():
     assert plain("**Bold** $5 :red[x]") == r"\*\*Bold\*\* \$5 \:red\[x\]"
     assert field_label("company_gstin") == "Company GSTIN"
     assert field_label("amount_before_gst") == "Amount before GST"
+
+
+def test_kinds_that_are_not_paid_can_be_changed():
+    save(fake(6))
+    app = screen("policy", "show_policy")
+    app.multiselect(key="not_reimbursable_kinds").set_value([ItemKind.TOBACCO])
+    click(app, "Save and check all claims")
+    assert load_policy().not_reimbursable_kinds == [ItemKind.TOBACCO]
+    click(app, "Yes, use the starting policy")
+    assert load_policy() == database.load_default_policy()

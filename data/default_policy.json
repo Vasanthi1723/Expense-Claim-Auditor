@@ -28,6 +28,9 @@
     "शराब", "बीयर", "बियर", "सिगरेट", "तंबाकू", "जुर्माना",
     "మద్యం", "బీర్", "బీరు", "సిగరెట్", "పొగాకు", "జరిమానా"
   ],
+  "not_reimbursable_kinds": [
+    "Alcohol", "Tobacco", "Entertainment", "Personal care", "Fine or penalty"
+  ],
   "finance_head_approval_above": 25000,
   "custom_rules": []
 }

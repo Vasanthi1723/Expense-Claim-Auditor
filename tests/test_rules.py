@@ -7,7 +7,7 @@ import pytest
 
 from core.database import DATA_FOLDER, load_default_policy, load_fake_receipts
 from core.duplicates import find_duplicates
-from core.models import Category, CustomRule, LineItem, Outcome, Receipt
+from core.models import Category, CustomRule, ItemKind, LineItem, Outcome, Policy, Receipt
 from core.rules import check_claims, employees_needing_finance_head
 from core.text_tools import rupees_from_words
 
@@ -442,3 +442,71 @@ def test_unreadable_bill_does_not_use_the_daily_cap(policy):
 def test_duplicate_is_still_reported_when_lines_are_unreadable(policy):
     copy = make("B", vendor="Vendor A", bill_number="B-A", unreadable_fields=["line_items"])
     assert outcomes([make("A"), copy], policy)[1] == Outcome.POSSIBLE_DUPLICATE
+
+
+# ---------- Kinds of line item ----------
+
+def check_item(policy, description, kind=None):
+    item = LineItem(description=description, amount=500, kind=kind)
+    return check_claims([make(line_items=[item])], policy)[0]
+
+
+BRANDS = ["Kingfisher Premium", "KINGFISHER PREMIUM 650ML", "Old Monk Rum", "Breezer", "Marlboro",
+          "Traffic challan", "Movie on demand", "Toiletries"]
+
+
+@pytest.mark.parametrize("kind", [None, ItemKind.FOOD, ItemKind.OTHER])
+@pytest.mark.parametrize("description", BRANDS)
+def test_known_items_are_rejected_even_if_the_ai_is_wrong(policy, description, kind):
+    result = check_item(policy, description, kind)
+    assert (result.outcome, result.policy_ref) == (Outcome.NOT_REIMBURSABLE, "P9")
+    assert description in result.reason
+
+
+@pytest.mark.parametrize("description, kind", [
+    ("Hoegaarden 330ml", ItemKind.ALCOHOL), ("Dunhill", ItemKind.TOBACCO),
+    ("Bowling", ItemKind.ENTERTAINMENT), ("Face cream", ItemKind.PERSONAL_CARE),
+    ("Overspeeding notice", ItemKind.FINE), ("స్థానిక పానీయం", ItemKind.ALCOHOL),
+])
+def test_unknown_names_use_the_ai_kind(policy, description, kind):
+    assert check_item(policy, description, kind).outcome == Outcome.NOT_REIMBURSABLE
+
+
+@pytest.mark.parametrize("description, kind", [
+    ("Veg thali", ItemKind.FOOD), ("Ginger beer", ItemKind.FOOD), ("Rum cake", ItemKind.FOOD),
+    ("Kingfisher mineral water", ItemKind.FOOD), ("Drum of water", ItemKind.FOOD),
+    ("Delivery challan copy", ItemKind.SERVICE_CHARGE), ("Packing", ItemKind.SERVICE_CHARGE),
+    ("Airport cab", ItemKind.TRAVEL), ("भोजन", ItemKind.FOOD), ("Virgin mojito", ItemKind.FOOD),
+])
+def test_normal_items_are_not_rejected(policy, description, kind):
+    assert check_item(policy, description, kind).outcome == Outcome.WITHIN_POLICY
+
+
+@pytest.mark.parametrize("description, kind", [
+    ("Item 42", ItemKind.OTHER), ("Misc", ItemKind.OTHER),
+    ("Ginger beer", ItemKind.ALCOHOL),  # The AI and the words disagree
+    ("Kingfisher non-alcoholic", ItemKind.FOOD),
+    ("Extra fine blend", ItemKind.FOOD),
+])
+def test_ambiguous_items_need_info(policy, description, kind):
+    result = check_item(policy, description, kind)
+    assert result.outcome == Outcome.NEEDS_INFO
+    assert result.reason and result.allowed_amount is None
+
+
+def test_safe_phrase_does_not_hide_a_real_drink(policy):
+    assert check_item(policy, "Ginger beer, Old Monk", ItemKind.FOOD).outcome == (
+        Outcome.NOT_REIMBURSABLE)
+
+
+def test_policy_decides_which_kinds_are_paid(policy):
+    policy.not_reimbursable_kinds = [ItemKind.ALCOHOL]
+    assert check_item(policy, "Toiletries").outcome == Outcome.WITHIN_POLICY
+    assert check_item(policy, "Breezer").outcome == Outcome.NOT_REIMBURSABLE
+
+
+def test_older_saved_data_still_loads(policy):
+    assert LineItem.model_validate({"description": "Lunch", "amount": 500}).kind is None
+    assert check_item(policy, "Lunch").outcome == Outcome.WITHIN_POLICY
+    old_policy = policy.model_dump(mode="json", exclude={"not_reimbursable_kinds"})
+    assert Policy.model_validate(old_policy) == policy

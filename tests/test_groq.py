@@ -12,7 +12,7 @@ from PIL import Image
 from core import extractor, groq_reader
 from core.database import load_default_policy
 from core.extractor import ExtractionError, ProviderError, extract_receipt, get_warnings
-from core.models import Category, Outcome
+from core.models import Category, ItemKind, Outcome
 from core.prompts import EXTRACTION_PROMPT
 from core.rules import check_claims
 from tests.test_extractor import make_answer, make_file, make_image, no_real_settings  # noqa: F401
@@ -112,8 +112,11 @@ def test_request_reuses_the_prompt_and_receipt_fields(groq, monkeypatch):
     assert fields["vendor"] == {"type": ["string", "null"]}
     assert fields["category"]["enum"] == [*[c.value for c in Category], None]
     assert fields["line_items"]["items"] == {
-        "type": "object", "required": ["description", "amount"], "additionalProperties": False,
-        "properties": {"description": {"type": "string"}, "amount": {"type": ["number", "null"]}}}
+        "type": "object", "required": ["description", "amount", "kind"],
+        "additionalProperties": False,
+        "properties": {"description": {"type": "string"}, "amount": {"type": ["number", "null"]},
+                       "kind": {"type": ["string", "null"],
+                                "enum": [*[k.value for k in ItemKind], None]}}}
     # Groq refuses these, which a live test showed
     assert "anyOf" not in json.dumps(schema) and "$ref" not in json.dumps(schema)
 

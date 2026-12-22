@@ -24,6 +24,22 @@ class Category(str, Enum):
     OTHER = "Other"
 
 
+class ItemKind(str, Enum):
+    """What one line of a bill is for. The AI suggests it and Python uses it."""
+
+    FOOD = "Food"
+    ACCOMMODATION = "Accommodation"
+    TRAVEL = "Travel"
+    LAUNDRY = "Laundry"
+    SERVICE_CHARGE = "Service charge"  # Also tips, packing and discounts
+    ALCOHOL = "Alcohol"
+    TOBACCO = "Tobacco"
+    ENTERTAINMENT = "Entertainment"
+    PERSONAL_CARE = "Personal care"
+    FINE = "Fine or penalty"
+    OTHER = "Other"  # Something else, or not clear. A person must check it
+
+
 class Outcome(str, Enum):
     """The result our Python rules give to each line."""
 
@@ -49,6 +65,7 @@ class LineItem(BaseModel):
 
     description: str
     amount: float | None = None
+    kind: ItemKind | None = None  # None in claims saved before kinds were added
 
 
 class Receipt(BaseModel):
@@ -167,6 +184,9 @@ class Policy(BaseModel):
     laundry_trip_longer_than_nights: int
     laundry_per_day: float
     not_reimbursable_keywords: list[str]
+    not_reimbursable_kinds: list[ItemKind] = Field(default_factory=lambda: [
+        ItemKind.ALCOHOL, ItemKind.TOBACCO, ItemKind.ENTERTAINMENT,
+        ItemKind.PERSONAL_CARE, ItemKind.FINE])  # A default, so older saved policies still load
     finance_head_approval_above: float
 
     custom_rules: list[CustomRule] = Field(default_factory=list)

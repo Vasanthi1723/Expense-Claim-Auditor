@@ -5,7 +5,7 @@ from datetime import date
 import streamlit as st
 
 from core.database import StorageError, load_default_policy, load_policy, save_policy
-from core.models import Category, CustomRule, Outcome, Policy, TierLimits
+from core.models import Category, CustomRule, ItemKind, Outcome, Policy, TierLimits
 from views.shared import audit_all_claims, plain, sent_back_text, set_message
 
 TIERED_LIMITS = {
@@ -98,6 +98,11 @@ def _show_limits(policy: Policy) -> None:
         with st.expander("Company GSTIN, cities and words"):
             changes["company_gstin"] = st.text_input(
                 "Company GSTIN", policy.company_gstin, key="company_gstin").strip()
+            changes["not_reimbursable_kinds"] = st.multiselect(
+                "Kinds of item that are not reimbursable",
+                [kind for kind in ItemKind if kind != ItemKind.OTHER],
+                policy.not_reimbursable_kinds, format_func=lambda kind: kind.value,
+                key="not_reimbursable_kinds")
             for name, label in LISTS.items():
                 text = st.text_area(f"{label}, separated by commas",
                                     ", ".join(getattr(policy, name)), key=name)
@@ -163,7 +168,7 @@ def show_policy():
     with st.popover("Go back to the starting policy"):
         st.write("This removes your changed limits and extra rules.")
         if st.button("Yes, use the starting policy"):
-            for name in [*LIMITS, *LISTS, "company_gstin",
+            for name in [*LIMITS, *LISTS, "company_gstin", "not_reimbursable_kinds",
                          *(f"{n}-tier_{t}" for n in TIERED_LIMITS for t in (1, 2, 3))]:
                 st.session_state.pop(name, None)  # Forget what was typed in the boxes
             apply_policy(load_default_policy(), "Starting policy restored.")

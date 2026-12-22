@@ -56,6 +56,19 @@ AMOUNTS
   charges. Show discounts as negative amounts. Leave out GST, subtotal, total
   and round-off rows. If a line's amount cannot be read, keep the line with a
   null amount and add "line_items" to unreadable_fields.
+- kind, for each line item: say what the item is. Do not say if it is allowed.
+  - "Alcohol": beer, wine and spirits, including brand names such as Kingfisher
+    Premium, Old Monk or Breezer. Not ginger beer, root beer, non-alcoholic
+    drinks, or food cooked with alcohol.
+  - "Tobacco": cigarettes and similar, including brands such as Marlboro.
+  - "Food": food and drinks without alcohol.
+  - "Accommodation": room charges. "Laundry": washing and ironing.
+  - "Travel": fares, tickets, tolls, parking and baggage.
+  - "Entertainment": films, pay TV, games and shows.
+  - "Personal care": toiletries, cosmetics and grooming.
+  - "Fine or penalty": traffic challans, late fees and penalties.
+  - "Service charge": service, packing and delivery charges, tips and discounts.
+  - "Other": anything else, or if you are not sure. Never guess a kind.
 
 CATEGORY
 - Hotel: a hotel or guest house stay, including its other charges.

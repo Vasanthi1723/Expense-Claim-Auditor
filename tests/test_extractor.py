@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw
 from core import extractor
 from core.database import DATA_FOLDER, load_default_policy
 from core.extractor import ExtractionError, extract_receipt, get_warnings
-from core.models import Category, Outcome, Receipt
+from core.models import Category, ItemKind, Outcome, Receipt
 from core.rules import check_claims
 
 CASES = json.loads((DATA_FOLDER / "fake_receipts.json").read_text(encoding="utf-8"))
@@ -440,3 +440,28 @@ def test_sdk_does_not_retry_usage_limits_itself(monkeypatch):
     extractor._create_client()
     codes = options["http_options"].retry_options.http_status_codes
     assert 429 not in codes and 503 in codes
+
+
+# ---------- Kinds of line item ----------
+
+@pytest.mark.parametrize("item, kind", [
+    ({"kind": "Alcohol"}, ItemKind.ALCOHOL), ({"kind": "Food"}, ItemKind.FOOD),
+    ({"kind": "Groceries"}, ItemKind.OTHER), ({"kind": None}, ItemKind.OTHER),
+    ({"kind": 5}, ItemKind.OTHER), ({}, ItemKind.OTHER),
+])
+def test_missing_or_invalid_kind_becomes_other(gemini, item, kind):
+    gemini(make_answer(line_items=[{"description": "Item", "amount": 500, **item}]))
+    receipt = extract()
+    assert receipt.line_items[0].kind == kind
+    assert receipt.unreadable_fields == []
+
+
+def test_ai_labels_the_item_but_python_decides(gemini):
+    gemini(make_answer(line_items=[
+        {"description": "Thali", "amount": 300, "kind": "Food"},
+        {"description": "Local craft brew", "amount": 200, "kind": "Alcohol"}]))
+    policy = load_default_policy()
+    outcomes = [r.outcome for r in check_claims([extract()], policy)]
+    assert outcomes == [Outcome.WITHIN_POLICY, Outcome.NOT_REIMBURSABLE]
+    policy.not_reimbursable_kinds = []
+    assert check_claims([extract()], policy)[1].outcome == Outcome.WITHIN_POLICY

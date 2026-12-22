@@ -6,7 +6,7 @@
       "file_name": "hotel_hyderabad.pdf", "vendor": "Lakeview Residency",
       "bill_number": "LR-2041", "expense_date": "2026-12-10", "category": "Hotel",
       "city": "Hyderabad",
-      "line_items": [{ "description": "Room charges, 2 nights", "amount": 9600 }],
+      "line_items": [{ "description": "Room charges, 2 nights", "amount": 9600, "kind": "Accommodation" }],
       "amount_before_gst": 9600, "gst_amount": 480, "total_amount": 10080,
       "amount_in_words": "Rupees ten thousand and eighty only",
       "check_in_date": "2026-12-08", "nights": 2, "guest_name": "Asha Rao",
@@ -22,7 +22,7 @@
       "file_name": "breakfast.jpg", "vendor": "Morning Tiffins",
       "bill_number": "MT-311", "expense_date": "2026-12-09", "category": "Meal",
       "city": "Hyderabad", "meal_type": "Breakfast",
-      "line_items": [{ "description": "Idli, dosa and coffee", "amount": 238.10 }],
+      "line_items": [{ "description": "Idli, dosa and coffee", "amount": 238.10, "kind": "Food" }],
       "amount_before_gst": 238.10, "gst_amount": 11.90, "total_amount": 250,
       "business_purpose": "Orion project visit"
     },
@@ -35,7 +35,7 @@
       "file_name": "lunch.jpg", "vendor": "Spice Courtyard",
       "bill_number": "SC-778", "expense_date": "2026-12-09", "category": "Meal",
       "city": "Hyderabad", "meal_type": "Lunch",
-      "line_items": [{ "description": "Veg thali and juice", "amount": 495.24 }],
+      "line_items": [{ "description": "Veg thali and juice", "amount": 495.24, "kind": "Food" }],
       "amount_before_gst": 495.24, "gst_amount": 24.76, "total_amount": 520,
       "business_purpose": "Orion project visit"
     },
@@ -48,7 +48,7 @@
       "file_name": "dinner.jpg", "vendor": "Green Bowl Kitchen",
       "bill_number": "GB-1290", "expense_date": "2026-12-09", "category": "Meal",
       "city": "Hyderabad", "meal_type": "Dinner",
-      "line_items": [{ "description": "Biryani and dessert", "amount": 609.52 }],
+      "line_items": [{ "description": "Biryani and dessert", "amount": 609.52, "kind": "Food" }],
       "amount_before_gst": 609.52, "gst_amount": 30.48, "total_amount": 640,
       "business_purpose": "Orion project visit"
     },
@@ -61,7 +61,7 @@
       "file_name": "IMG_4432.jpg", "vendor": "GREEN BOWL KITCHEN",
       "bill_number": "GB 1290", "expense_date": "2026-12-09", "category": "Meal",
       "city": "Hyderabad", "meal_type": "Dinner",
-      "line_items": [{ "description": "Biryani and dessert", "amount": 609.52 }],
+      "line_items": [{ "description": "Biryani and dessert", "amount": 609.52, "kind": "Food" }],
       "amount_before_gst": 609.52, "gst_amount": 30.48, "total_amount": 640,
       "business_purpose": "Orion project visit"
     },
@@ -75,8 +75,8 @@
       "bill_number": "DH-5567", "expense_date": "2026-12-04", "category": "Hotel",
       "city": "Pune",
       "line_items": [
-        { "description": "Room charges, 1 night", "amount": 4600 },
-        { "description": "Beer", "amount": 450 }
+        { "description": "Room charges, 1 night", "amount": 4600, "kind": "Accommodation" },
+        { "description": "Beer", "amount": 450, "kind": "Alcohol" }
       ],
       "amount_before_gst": 5050, "gst_amount": 230, "total_amount": 5280,
       "check_in_date": "2026-12-03", "nights": 1, "guest_name": "Vikram Singh",
@@ -96,7 +96,7 @@
       "file_name": "cab_telugu.jpg", "vendor": "శ్రీ సాయి ట్రావెల్స్",
       "bill_number": "215", "expense_date": "2026-12-14", "category": "Local travel",
       "city": "Visakhapatnam",
-      "line_items": [{ "description": "క్యాబ్ ఛార్జీ", "amount": 650 }],
+      "line_items": [{ "description": "క్యాబ్ ఛార్జీ", "amount": 650, "kind": "Travel" }],
       "amount_before_gst": 650, "gst_amount": 0, "total_amount": 650,
       "business_purpose": "Coastal client visit"
     },
@@ -109,7 +109,7 @@
       "file_name": "old_meal.jpg", "vendor": "Pink City Cafe",
       "bill_number": "PC-90", "expense_date": "2026-10-28", "category": "Meal",
       "city": "Jaipur", "meal_type": "Lunch",
-      "line_items": [{ "description": "Lunch combo", "amount": 400 }],
+      "line_items": [{ "description": "Lunch combo", "amount": 400, "kind": "Food" }],
       "amount_before_gst": 400, "gst_amount": 20, "total_amount": 420,
       "business_purpose": "Jaipur sales visit"
     },
@@ -134,7 +134,7 @@
       "file_name": "client_lunch_hindi.jpg", "vendor": "शर्मा भोजनालय",
       "bill_number": "648", "expense_date": "2026-12-16", "category": "Client meal",
       "city": "Lucknow",
-      "line_items": [{ "description": "भोजन", "amount": 2000 }],
+      "line_items": [{ "description": "भोजन", "amount": 2000, "kind": "Food" }],
       "amount_before_gst": 2000, "gst_amount": 100, "total_amount": 2100,
       "amount_in_words": "एक हज़ार दो सौ रुपये मात्र",
       "attendees": ["Vikram Singh", "Rohan Mehta"],
@@ -149,7 +149,7 @@
       "file_name": "flight.pdf", "vendor": "BlueKite Airways",
       "bill_number": "BK7Q2X", "expense_date": "2026-12-13",
       "category": "Intercity travel", "city": "Chennai",
-      "line_items": [{ "description": "Chennai to Visakhapatnam return", "amount": 11809.52 }],
+      "line_items": [{ "description": "Chennai to Visakhapatnam return", "amount": 11809.52, "kind": "Travel" }],
       "amount_before_gst": 11809.52, "gst_amount": 590.48, "total_amount": 12400,
       "travel_class": "Economy", "business_purpose": "Coastal client visit"
     },
@@ -162,7 +162,7 @@
       "employee_note": "Auto to client office, no bill given",
       "has_receipt": false, "vendor": "Auto driver", "expense_date": "2026-12-10",
       "category": "Local travel", "city": "Hyderabad",
-      "line_items": [{ "description": "Auto fare", "amount": 120 }],
+      "line_items": [{ "description": "Auto fare", "amount": 120, "kind": "Travel" }],
       "amount_before_gst": 120, "gst_amount": 0, "total_amount": 120,
       "business_purpose": "Orion project visit"
     },

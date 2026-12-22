@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from core.database import delete_claim, get_claim_by_id, update_claim
 from core.extractor import get_warnings
-from core.models import Category, Claim, LineItem, Receipt
+from core.models import Category, Claim, ItemKind, LineItem, Receipt
 from views.shared import (
     audit_all_claims, field_label, plain, sent_back_text, set_message, show_results,
 )
@@ -22,17 +22,23 @@ def lines_to_table(items: list[LineItem]) -> pd.DataFrame:
     return pd.DataFrame({
         "Description": pd.Series([item.description for item in items], dtype="object"),
         "Amount": pd.Series([item.amount for item in items], dtype="float"),
+        "Kind": pd.Series([item.kind.value if item.kind else None for item in items],
+                          dtype="object"),
     })
 
 
 def table_to_lines(table: pd.DataFrame) -> list[LineItem]:
-    """Blank rows are ignored. A missing amount stays None, never zero."""
+    """Blank rows are ignored. A missing amount stays None, never zero.
+
+    A missing kind becomes Other, so the rules ask a person to choose one.
+    """
     items = []
-    for description, amount in zip(table["Description"], table["Amount"]):
+    for description, amount, kind in zip(table["Description"], table["Amount"], table["Kind"]):
         description = "" if pd.isna(description) else str(description).strip()
         amount = None if pd.isna(amount) else float(amount)
         if description or amount is not None:
-            items.append(LineItem(description=description, amount=amount))
+            kind = ItemKind.OTHER if pd.isna(kind) else ItemKind(kind)
+            items.append(LineItem(description=description, amount=amount, kind=kind))
     return items
 
 
@@ -96,7 +102,10 @@ def _show_inputs(receipt: Receipt) -> dict:
     table = st.data_editor(
         lines_to_table(receipt.line_items), num_rows="dynamic", hide_index=True, width="stretch",
         key=f"{receipt.id}-lines",
-        column_config={"Amount": st.column_config.NumberColumn("Amount (₹)", format="%.2f")})
+        column_config={
+            "Amount": st.column_config.NumberColumn("Amount (₹)", format="%.2f"),
+            "Kind": st.column_config.SelectboxColumn(options=[kind.value for kind in ItemKind]),
+        })
     inputs.values["line_items"] = table_to_lines(table)
 
     before, gst, total = st.columns(3)

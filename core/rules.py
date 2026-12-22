@@ -19,7 +19,7 @@ from enum import Enum
 
 from core.duplicates import find_duplicates
 from core.models import (
-    AuditResult, Category, CustomRule, Outcome, Policy, Receipt, TierLimits,
+    AuditResult, Category, CustomRule, ItemKind, Outcome, Policy, Receipt, TierLimits,
 )
 from core.text_tools import contains_phrase, rupees_from_words, split_words
 
@@ -33,10 +33,32 @@ SAFE_PHRASES = [
     "non alcoholic", "non alcohol", "alcohol free", "zero alcohol",
     "alcohol wipe", "alcohol swab", "alcohol sanitiser", "alcohol sanitizer",
     "ginger beer", "root beer", "beer batter", "beer battered",
-    "wine vinegar", "wine sauce",
+    "wine vinegar", "wine sauce", "rum cake", "rum ball", "rum raisin",
+    "kingfisher water", "kingfisher mineral water", "kingfisher drinking water",
+    "kingfisher packaged drinking water", "kingfisher soda", "kingfisher club soda",
     "fine dining", "fine dine", "fine food",
     "personal pizza", "personal pan",
 ]
+NON_ALCOHOLIC = ("non alcoholic", "non alcohol", "alcohol free", "zero alcohol")
+
+# Names that show what an item is, even if the AI gets its kind wrong. This is
+# only word knowledge. The policy decides which kinds are not paid.
+KNOWN_ITEMS = {
+    ItemKind.ALCOHOL: [
+        "kingfisher", "old monk", "breezer", "budweiser", "heineken", "carlsberg", "tuborg",
+        "bira 91", "bacardi", "smirnoff", "absolut vodka", "johnnie walker", "jack daniel",
+        "chivas", "royal stag", "royal challenge", "blenders pride", "imperial blue",
+        "magic moments", "mcdowell", "rum", "tequila", "brandy",
+    ],
+    ItemKind.TOBACCO: ["marlboro", "gold flake", "navy cut", "cigar", "beedi", "gutka", "hookah"],
+    ItemKind.FINE: ["traffic challan", "police challan", "e challan"],
+    ItemKind.ENTERTAINMENT: [
+        "movie on demand", "movies on demand", "video on demand", "pay per view",
+        "in room movie", "pay tv",
+    ],
+    ItemKind.PERSONAL_CARE: ["toiletry", "shampoo", "toothpaste", "deodorant", "shaving kit"],
+}
+
 # "Fine" and "personal" have several meanings. They are only rejected when one
 # of these words is on the same line. Otherwise the app asks.
 CONTEXT_NEEDED = {
@@ -73,6 +95,8 @@ class Line:
     category: Category | None
     before_gst: float | None
     claimed: float | None  # Includes this line's share of GST
+    description: str = ""
+    kind: ItemKind | None = None
 
 
 # ---------- Formatting ----------
@@ -133,6 +157,7 @@ def _split_into_lines(receipt: Receipt) -> list[Line]:
             index, words, _line_category(receipt, words),
             before_gst * share if share is not None and before_gst is not None else None,
             round(total * share, 2) if share is not None and total is not None else None,
+            item.description, item.kind,
         ))
 
     # Give any leftover paisa to the largest line
@@ -144,17 +169,21 @@ def _split_into_lines(receipt: Receipt) -> list[Line]:
 
 # ---------- Step 2: things we never pay for ----------
 
-def _forbidden_word(words: list[str], policy: Policy) -> tuple[str, bool] | None:
-    """Return (word, is_certain) if the line has a forbidden word."""
+def _without_safe_phrases(words: list[str]) -> list[str]:
+    """Remove harmless phrases, so "ginger beer and whisky" leaves "and whisky"."""
     remaining = " ".join(words)
     for phrase in SAFE_PHRASES:
         if contains_phrase(words, phrase):
             # A non-alcoholic beer is safe, so the words after it are safe too
-            if phrase in ("non alcoholic", "non alcohol", "alcohol free", "zero alcohol"):
+            if phrase in NON_ALCOHOLIC:
                 remaining = remaining.replace("beer", "").replace("wine", "")
             remaining = remaining.replace(phrase, "")
-    remaining_words = remaining.split()
+    return remaining.split()
 
+
+def _forbidden_word(words: list[str], policy: Policy) -> tuple[str, bool] | None:
+    """Return (word, is_certain) if the line has a forbidden word."""
+    remaining_words = _without_safe_phrases(words)
     unsure = None
     for keyword in policy.not_reimbursable_keywords:
         if not contains_phrase(remaining_words, keyword):
@@ -165,6 +194,54 @@ def _forbidden_word(words: list[str], policy: Policy) -> tuple[str, bool] | None
             return keyword, True
         unsure = keyword
     return (unsure, False) if unsure else None
+
+
+def _known_kind(words: list[str]) -> ItemKind | None:
+    """Recognise well-known names, such as Old Monk or Marlboro."""
+    remaining = _without_safe_phrases(words)
+    for kind, names in KNOWN_ITEMS.items():
+        if any(contains_phrase(remaining, name) for name in names):
+            return kind
+    return None
+
+
+def _check_item(line: Line, policy: Policy) -> tuple[Outcome, str] | None:
+    """P9: decide if the item can be paid. Returns None if there is no problem.
+
+    The AI only suggests a kind. This function makes the decision, using the
+    policy's words first, then known names, then the AI's suggestion.
+    """
+    if line.index is None:
+        return None  # The bill has no separate lines
+    has_safe_phrase = any(contains_phrase(line.words, phrase) for phrase in SAFE_PHRASES)
+    is_non_alcoholic = any(contains_phrase(line.words, phrase) for phrase in NON_ALCOHOLIC)
+
+    word = _forbidden_word(line.words, policy)
+    if word and word[1]:
+        return Outcome.NOT_REIMBURSABLE, f'The policy does not pay for "{word[0]}"'
+
+    known = _known_kind(line.words)
+    if known in policy.not_reimbursable_kinds:
+        if known == ItemKind.ALCOHOL and is_non_alcoholic:
+            return Outcome.NEEDS_INFO, f'Check if "{line.description}" contains alcohol'
+        return Outcome.NOT_REIMBURSABLE, (
+            f'"{line.description}" is {known.value.lower()}, which the policy does not pay for')
+
+    if line.kind in policy.not_reimbursable_kinds:
+        if has_safe_phrase:  # The AI and the words disagree, so ask a person
+            return Outcome.NEEDS_INFO, (
+                f'"{line.description}" was read as {line.kind.value.lower()}, but may be harmless. '
+                "Check its kind")
+        return Outcome.NOT_REIMBURSABLE, (
+            f'"{line.description}" was read as {line.kind.value.lower()}, '
+            "which the policy does not pay for")
+
+    if word:
+        return Outcome.NEEDS_INFO, f'Check what "{word[0]}" means on this line'
+    if line.kind == ItemKind.OTHER:
+        return Outcome.NEEDS_INFO, (
+            f'It is not clear what "{line.description}" is. Choose its kind')
+    return None
 
 
 def _breakfast_already_paid(receipt: Receipt, line: Line, receipts: list[Receipt]) -> bool:
@@ -500,9 +577,9 @@ def _result(receipt: Receipt, line: Line, outcome: Outcome, reason: str,
 
 def _find_rejection(receipt: Receipt, line: Line, receipts: list[Receipt], policy: Policy):
     """Return (reason, policy ref) if this line can never be paid, or None."""
-    word = _forbidden_word(line.words, policy)
-    if word and word[1]:
-        return f'The policy does not pay for "{word[0]}"', "P9"
+    item = _check_item(line, policy)
+    if item and item[0] == Outcome.NOT_REIMBURSABLE:
+        return item[1], "P9"
     if _breakfast_already_paid(receipt, line, receipts):
         return "The hotel stay already includes breakfast on this day", "P4"
     if line.category == Category.INTERCITY_TRAVEL:
@@ -526,9 +603,9 @@ def _check_line(receipt: Receipt, line: Line, receipts: list[Receipt],
 
     problems = _general_problems(receipt, policy)
     problems += _category_problems(receipt, line.category, policy)
-    word = _forbidden_word(line.words, policy)
-    if word:
-        problems.append(("P9", f'Check what "{word[0]}" means on this line'))
+    item = _check_item(line, policy)
+    if item:
+        problems.append(("P9", item[1]))
     if problems:
         ref = next((ref for ref, _ in problems if ref), "")
         reason = ". ".join(message for _, message in problems)

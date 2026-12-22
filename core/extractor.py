@@ -29,7 +29,7 @@ from PIL import Image, ImageOps
 from pydantic import TypeAdapter, ValidationError, create_model
 
 from core.groq_reader import GroqError, ask_groq
-from core.models import LineItem, Receipt
+from core.models import ItemKind, LineItem, Receipt
 from core.prompts import EXTRACTION_PROMPT, build_note_prompt
 
 # To use another model, set GEMINI_MODEL in secrets.toml
@@ -337,7 +337,11 @@ def _clean_line_items(items) -> tuple[list[dict], bool]:
             amount, problem = None, True
         if not isinstance(description, str):
             description, problem = "Unreadable line", True
-        lines.append(LineItem(description=description, amount=amount).model_dump())
+        # If the kind is missing or not one of ours, a person must choose it
+        kind = item.get("kind") if isinstance(item, dict) else None
+        if not _matches_type(kind, ItemKind):
+            kind = ItemKind.OTHER
+        lines.append(LineItem(description=description, amount=amount, kind=kind).model_dump())
     return lines, problem
 
 
