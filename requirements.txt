@@ -1,0 +1,7 @@
+streamlit==1.54.0
+google-genai==2.18.1
+pandas==2.3.1
+pydantic==2.13.4
+pillow==11.3.0
+pypdfium2==5.2.0
+pytest==9.1.1

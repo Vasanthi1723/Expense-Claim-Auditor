@@ -1,0 +1,33 @@
+{
+  "company_name": "Meridian Services",
+  "company_gstin": "36ABCDE1234F1Z5",
+  "tier_1_cities": [
+    "Mumbai", "Delhi NCR", "Delhi", "New Delhi", "Gurugram", "Noida",
+    "Bengaluru", "Bangalore", "Hyderabad", "Chennai", "Kolkata"
+  ],
+  "tier_2_cities": [
+    "Pune", "Ahmedabad", "Jaipur", "Visakhapatnam", "Vizag",
+    "Kochi", "Lucknow", "Chandigarh"
+  ],
+  "claim_window_days": 30,
+  "receipt_required_above": 200,
+  "no_receipt_monthly_cap": 1000,
+  "hotel_per_night": { "tier_1": 5500, "tier_2": 4000, "tier_3": 2500 },
+  "meals_per_day": { "tier_1": 1000, "tier_2": 800, "tier_3": 600 },
+  "client_meal_per_head": 1500,
+  "local_travel_per_day": 1500,
+  "allowed_flight_classes": ["Economy"],
+  "allowed_train_classes": ["2nd AC", "3rd AC", "Sleeper", "Chair Car", "Second Sitting"],
+  "flight_approval_above": 10000,
+  "laundry_trip_longer_than_nights": 3,
+  "laundry_per_day": 400,
+  "not_reimbursable_keywords": [
+    "alcohol", "liquor", "beer", "wine", "whisky", "whiskey", "vodka",
+    "tobacco", "cigarette", "minibar", "mini bar", "in-room entertainment",
+    "fine", "penalty", "personal",
+    "शराब", "बीयर", "बियर", "सिगरेट", "तंबाकू", "जुर्माना",
+    "మద్యం", "బీర్", "బీరు", "సిగరెట్", "పొగాకు", "జరిమానా"
+  ],
+  "finance_head_approval_above": 25000,
+  "custom_rules": []
+}

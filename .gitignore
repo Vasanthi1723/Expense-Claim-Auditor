@@ -1,0 +1,48 @@
+# API keys and passwords
+.streamlit/secrets*.toml
+.env
+.env.*
+*.pem
+*.key
+
+# Saved claims and exported reports
+*.db
+*.db-*
+*.sqlite*
+exports/
+expense-report-*.csv
+
+# Receipts can contain personal details, so photos and PDFs stay private
+*.jpg
+*.jpeg
+*.png
+*.pdf
+*.heic
+sample_receipts/*
+!sample_receipts/.gitkeep
+# Made-up receipts are safe to share. Start their names with "fictional_"
+!sample_receipts/fictional_*
+
+# Python files that can be recreated
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+
+# Test output and temporary files
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+*.tmp
+*.bak
+~$*
+
+# Editor and system files
+.vscode/
+.idea/
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+desktop.ini
