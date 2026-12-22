@@ -12,9 +12,10 @@ import pytest
 from core import access, auth, database, extractor
 from core.access import (
     DAILY_AI_READS, DUPLICATE_REASON, AccessError, ConflictError, NotAllowed, change_policy,
-    correct_receipt, count_reads_left, decide_claim, export_csv, find_damaged_claims, get_claim, get_original_receipts, get_policy,
-    get_receipt_file, link_claim, list_claims, list_employees, list_events, remove_receipt,
-    resubmit_claim, set_employee_active, start_ai_read, submit_receipt,
+    correct_receipt, count_reads_left, decide_claim, export_csv, find_damaged_claims, get_claim,
+    get_original_receipts, get_policy, get_receipt_file, link_claim, list_claims, list_employees,
+    list_events, list_finance_head,
+    remove_receipt, resubmit_claim, set_employee_active, start_ai_read, submit_receipt,
 )
 from core.auth import Role, create_accountant, register_employee, set_active
 from core.database import (
@@ -151,6 +152,7 @@ ACCOUNTANT_ONLY = {
     "find_damaged_claims": lambda p, u, c, v: find_damaged_claims(p, u),
     "change_policy": lambda p, u, c, v: change_policy(p, u, load_default_policy()),
     "export_csv": lambda p, u, c, v: export_csv(p, u),
+    "list_finance_head": lambda p, u, c, v: list_finance_head(p, u),
     "list_employees": lambda p, u, c, v: list_employees(p, u),
     "set_employee_active": lambda p, u, c, v: set_employee_active(p, u, "asha", False),
 }
@@ -471,6 +473,15 @@ def test_only_one_of_two_simultaneous_decisions_is_saved(path, asha, meena):
         answers = list(pool.map(decide, [(meena, APPROVED), (second, REJECTED)]))
     assert sorted(answers) == ["conflict", "saved"]
     assert len(list_events(path, meena, record.claim.id)) == 2
+
+
+def test_older_copy_of_the_policy_cannot_overwrite_a_newer_one(path, meena):
+    seen = get_policy(path, meena)
+    first = seen.model_copy(update={"laundry_per_day": 111})
+    change_policy(path, meena, first, expected=seen)
+    with pytest.raises(ConflictError, match="reload"):
+        change_policy(path, meena, seen.model_copy(update={"laundry_per_day": 222}), expected=seen)
+    assert get_policy(path, meena) == first
 
 
 def test_simultaneous_uploads_are_all_kept_in_one_claim(path, asha):

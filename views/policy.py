@@ -73,7 +73,7 @@ def find_rule_problem(field: str, operator: str, value: str) -> str | None:
     return None
 
 
-def _show_limits(policy: Policy) -> None:
+def _show_limits(policy: Policy, save) -> None:
     with st.form("limits"):
         changes = {}
         for name, label in TIERED_LIMITS.items():
@@ -109,10 +109,10 @@ def _show_limits(policy: Policy) -> None:
                 changes[name] = [item.strip() for item in text.split(",") if item.strip()]
 
         if st.form_submit_button("Save and check all claims", type="primary", width="stretch"):
-            apply_policy(policy.model_copy(update=changes), "Policy saved.")
+            save(policy.model_copy(update=changes), "Policy saved.")
 
 
-def _show_rules(policy: Policy) -> None:
+def _show_rules(policy: Policy, save) -> None:
     st.header("Extra rules")
     st.caption("Extra rules can make the policy stricter, but never more generous.")
     for position, rule in enumerate(policy.custom_rules):
@@ -125,7 +125,7 @@ def _show_rules(policy: Policy) -> None:
                 f"{OPERATORS.get(rule.operator, rule.operator)}{value}, then {rule.outcome.value}"))
             if st.button("Delete rule", key=f"delete-rule-{position}"):
                 del policy.custom_rules[position]
-                apply_policy(policy, "Rule deleted.")
+                save(policy, "Rule deleted.")
 
     with st.expander("Add a rule", expanded=not policy.custom_rules):
         with st.form("new-rule", border=False):
@@ -150,19 +150,20 @@ def _show_rules(policy: Policy) -> None:
                     policy.custom_rules.append(CustomRule(
                         name=name, category=category, field=field, operator=operator,
                         value=value or None, outcome=outcome, reason=reason or name))
-                    apply_policy(policy, "Rule added.")
+                    save(policy, "Rule added.")
 
 
-def show_policy():
+def show_policy_page(load, save) -> None:
+    """load() returns the policy. save(policy, message) stores it and refreshes the page."""
     st.title("Policy")
     try:
-        policy = load_policy()
+        policy = load()
     except StorageError as error:
         st.error(str(error))
         policy = None
     if policy:
-        _show_limits(policy)
-        _show_rules(policy)
+        _show_limits(policy, save)
+        _show_rules(policy, save)
 
     st.divider()
     with st.popover("Go back to the starting policy"):
@@ -171,4 +172,8 @@ def show_policy():
             for name in [*LIMITS, *LISTS, "company_gstin", "not_reimbursable_kinds",
                          *(f"{n}-tier_{t}" for n in TIERED_LIMITS for t in (1, 2, 3))]:
                 st.session_state.pop(name, None)  # Forget what was typed in the boxes
-            apply_policy(load_default_policy(), "Starting policy restored.")
+            save(load_default_policy(), "Starting policy restored.")
+
+
+def show_policy():
+    show_policy_page(load_policy, apply_policy)

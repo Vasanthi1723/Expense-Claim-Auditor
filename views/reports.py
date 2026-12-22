@@ -22,9 +22,9 @@ def summarise(claims: list[Claim]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def show_reports():
+def show_reports_page(claims: list[Claim], make_csv) -> None:
+    """make_csv(claims, month) returns the CSV data. The month is None for all months."""
     st.title("Reports")
-    claims = load_claims()
     if not claims:
         st.info("There are no claims to report yet.")
         return
@@ -47,5 +47,10 @@ def show_reports():
         "Claimed": amount, "Allowed by policy": amount, "Approved": amount})
 
     name = "all-months" if month == "All months" else month
-    st.download_button("Download CSV report", create_csv(claims), f"expense-report-{name}.csv",
+    st.download_button("Download CSV report", make_csv(claims, None if month == "All months" else month),
+                       f"expense-report-{name}.csv",
                        "text/csv", type="primary", width="stretch")
+
+
+def show_reports():
+    show_reports_page(load_claims(), lambda claims, month: create_csv(claims))

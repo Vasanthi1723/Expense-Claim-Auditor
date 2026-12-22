@@ -12,7 +12,7 @@ from core.access import (
 from core.auth import User
 from core.extractor import MAX_FILE_MB, ExtractionError, extract_receipt
 from core.models import Receipt
-from views.employee_claims import open_claim
+from views.claim_parts import open_claim
 from views.shared import money, set_message
 from views.theme import card, page_header
 from views.upload import NO_RECEIPT_CATEGORIES, find_missing_details

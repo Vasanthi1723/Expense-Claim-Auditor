@@ -22,9 +22,9 @@ from core import database
 from core.auth import Role, User, open_accounts, to_user
 from core.database import StorageError
 from core.extractor import MAX_FILE_MB
-from core.models import Claim, ClaimStatus, OwnedReceipt, Policy, Receipt
+from core.models import Claim, ClaimStatus, Outcome, OwnedReceipt, Policy, Receipt
 from core.reports import create_csv
-from core.rules import check_claims, update_results
+from core.rules import check_claims, employees_needing_finance_head, update_results
 
 # An employee can change a claim only while nobody has decided it
 OPEN_STATUSES = (ClaimStatus.NEEDS_REVIEW, ClaimStatus.INFO_REQUESTED)
@@ -51,6 +51,14 @@ class NotAllowed(AccessError):
 
 class ConflictError(AccessError):
     """Someone else changed the claim first."""
+
+
+class IncompleteClaimError(AccessError):
+    """Approving needs a second confirmation, because some lines are not complete."""
+
+    def __init__(self, problems: list[str]):
+        super().__init__("Some lines are incomplete or not checked. Please confirm the approval.")
+        self.problems = problems
 
 
 @dataclass(frozen=True)
@@ -128,6 +136,29 @@ def _for_viewer(record: ClaimRecord, user: User) -> ClaimRecord:
     return replace(record, claim=record.claim.model_copy(update={"results": results}))
 
 
+def _find_incomplete(claim: Claim) -> list[str]:
+    """List what a person should look at before approving a claim."""
+    problems = [] if claim.receipts else ["The claim has no receipts"]
+    for receipt in claim.receipts:
+        name = receipt.vendor or "Receipt with no vendor name"
+        results = [r for r in claim.results if r.receipt_id == receipt.id]
+        if not results:
+            problems.append(f"{name}: not checked against the policy yet")
+        problems += [f"{name}: {r.reason}" for r in results
+                     if r.outcome == Outcome.NEEDS_INFO or r.allowed_amount is None]
+        if receipt.unreadable_fields:
+            fields = ", ".join(field.replace("_", " ") for field in receipt.unreadable_fields)
+            problems.append(f"{name}: nobody has confirmed these details: {fields}")
+    return list(dict.fromkeys(problems))  # Several lines can share one problem
+
+
+def _with_owner(record: ClaimRecord) -> list[Receipt]:
+    """Mark each receipt with its account, so people with the same name stay separate."""
+    if record.owner_id is None:
+        return record.claim.receipts
+    return [OwnedReceipt(**r.model_dump(), owner_id=record.owner_id) for r in record.claim.receipts]
+
+
 # ---------- Saving. These run inside one transaction, so all of it is saved or none ----------
 
 def _add_event(connection, claim_id: str, user: User | None, action: str, comment="") -> None:
@@ -169,11 +200,8 @@ def _audit(connection) -> list[str]:
     records = _read_all_claims(connection)
     receipts = []
     for record in records:
-        for receipt in record.claim.receipts:
-            position = order.get((record.claim.id, receipt.id), 0)
-            if record.owner_id is not None:
-                receipt = OwnedReceipt(**receipt.model_dump(), owner_id=record.owner_id)
-            receipts.append((position, receipt))
+        for receipt in _with_owner(record):
+            receipts.append((order.get((record.claim.id, receipt.id), 0), receipt))
     receipts = [receipt for _, receipt in sorted(receipts, key=lambda pair: pair[0])]
 
     results = check_claims(receipts, database.read_policy(connection))
@@ -403,8 +431,12 @@ def remove_receipt(path: Path, user: User, claim_id: str, version: int,
 # ---------- Accountants ----------
 
 def decide_claim(path: Path, user: User, claim_id: str, version: int, status: ClaimStatus,
-                 note: str = "") -> ClaimRecord:
-    """Approve, reject or ask for information."""
+                 note: str = "", even_if_incomplete: bool = False) -> ClaimRecord:
+    """Approve, reject or ask for information.
+
+    Approving a claim with incomplete lines raises IncompleteClaimError, unless
+    even_if_incomplete is True. Lines that are not decided are paid as zero.
+    """
     note = note.strip()
     if status not in DECISIONS:
         raise AccessError("Please approve, reject or ask for information.")
@@ -413,9 +445,15 @@ def decide_claim(path: Path, user: User, claim_id: str, version: int, status: Cl
     with open_accounts(path) as connection:
         user = _require(connection, user, Role.ACCOUNTANT)
         claim = _find_claim_to_change(connection, user, claim_id, version).claim
+        action = ClaimStatus(status).value
+        problems = _find_incomplete(claim) if status == ClaimStatus.APPROVED else []
+        if problems:
+            if not even_if_incomplete:
+                raise IncompleteClaimError(problems)
+            action = "Approved with incomplete lines"
         claim.status, claim.finance_note = ClaimStatus(status), note
         _update_claim(connection, claim)
-        _add_event(connection, claim_id, user, claim.status.value, note)
+        _add_event(connection, claim_id, user, action, note)
         return _find_claim(connection, user, claim_id)
 
 
@@ -427,13 +465,13 @@ def link_claim(path: Path, user: User, claim_id: str, version: int, username: st
         if record.owner_id is not None:
             raise AccessError("This claim already belongs to an employee.")
         employee = connection.execute(
-            "SELECT id FROM users WHERE username = ? AND role = 'employee'",
+            "SELECT id, username FROM users WHERE username = ? AND role = 'employee'",
             (username.strip().lower(),)).fetchone()
         if employee is None:
             raise AccessError("There is no employee with that username.")
         connection.execute("UPDATE claims SET owner_id = ?, version = version + 1 WHERE id = ?",
                            (employee["id"], claim_id))
-        _add_event(connection, claim_id, user, "Linked to an employee")
+        _add_event(connection, claim_id, user, "Linked to an employee", employee["username"])
         _audit(connection)
         return _find_claim(connection, user, claim_id)
 
@@ -446,10 +484,30 @@ def find_damaged_claims(path: Path, user: User) -> list[str]:
         return [claim_id for claim_id in saved if claim_id not in readable]
 
 
-def change_policy(path: Path, user: User, policy: Policy) -> list[str]:
-    """Save the policy and check every claim. Returns the names of claims sent back."""
+def list_finance_head(path: Path, user: User) -> list[tuple[str, str]]:
+    """P12: return (employee, month) where the finance head must also approve."""
+    with open_accounts(path, only_reading=True) as connection:
+        _require(connection, user, Role.ACCOUNTANT)
+        receipts = []
+        for record in _read_all_claims(connection):
+            name = record.claim.employee_name
+            if record.username:
+                name = f"{name} ({record.username})"  # Two people can have the same name
+            receipts += [r.model_copy(update={"employee_name": name}) for r in _with_owner(record)]
+        return employees_needing_finance_head(receipts, database.read_policy(connection))
+
+
+def change_policy(path: Path, user: User, policy: Policy,
+                  expected: Policy | None = None) -> list[str]:
+    """Save the policy and check every claim. Returns the names of claims sent back.
+
+    `expected` is the policy that was on the screen. If another accountant has
+    changed it since then, nothing is saved.
+    """
     with open_accounts(path) as connection:
         _require(connection, user, Role.ACCOUNTANT)
+        if expected is not None and database.read_policy(connection) != expected:
+            raise ConflictError("The policy was changed while you had it open. Please reload it.")
         database.write_policy(connection, policy)
         return _audit(connection)
 

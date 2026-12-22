@@ -7,7 +7,8 @@ import streamlit as st
 from core.access import ClaimRecord, list_claims
 from core.auth import User
 from core.models import ClaimStatus
-from views.employee_claims import open_claim, show_claim_summary
+from views.claim_parts import open_claim
+from views.employee_claims import show_claim_summary
 from views.reports import summarise
 from views.shared import money, plain
 from views.theme import card, page_header, stat_card

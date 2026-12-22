@@ -373,12 +373,14 @@ def test_account_turned_off_while_signed_in(path, asha, portal):
 
 def test_accountant_does_not_get_the_employee_pages(path, meena, portal):
     sign_in(portal, "meena")
-    assert "not ready yet" in everything(portal) and not portal.title
+    assert portal.title[0].value == "Accountant dashboard"
+    assert not any(button.label == "Submit a receipt" for button in portal.button)
 
 
 def test_employee_pages_only_use_the_protected_functions():
     """core.database has no permission checks, so these pages must not use it."""
-    for name in ("employee_dashboard", "employee_claims", "employee_submit", "portal", "login"):
+    for name in ("employee_dashboard", "employee_claims", "employee_submit", "claim_parts", "portal",
+                 "login"):
         tree = ast.parse((PROJECT / "views" / f"{name}.py").read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module in ("core", "core.database"):
