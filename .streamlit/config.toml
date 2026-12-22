@@ -1,0 +1,25 @@
+# The look of the app. This file has no secrets, so it is safe to share.
+# Restart the app after changing it.
+
+[client]
+# Hide Streamlit's developer buttons, such as Deploy, from people using the app
+toolbarMode = "viewer"
+
+[theme]
+base = "light"
+primaryColor = "#4F46E5"
+backgroundColor = "#F5F7FB"
+secondaryBackgroundColor = "#EEF1F7"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+font = "Inter, 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif"
+headingFontWeights = [700, 600, 600]
+headingFontSizes = ["1.75rem", "1.25rem", "1.1rem"]
+baseRadius = "0.75rem"
+buttonRadius = "0.5rem"
+showWidgetBorder = true
+dataframeHeaderBackgroundColor = "#F8FAFC"
+
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EEF2FF"

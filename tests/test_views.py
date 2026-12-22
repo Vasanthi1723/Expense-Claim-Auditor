@@ -15,6 +15,7 @@ from core.database import (
 from core.extractor import ExtractionError
 from core.models import Category, ClaimStatus, ItemKind, Outcome
 from views import upload
+from views.dashboard import find_waiting_claims
 from views.policy import find_rule_problem
 from views.receipt import lines_to_table, table_to_lines
 from views.reports import summarise
@@ -78,7 +79,7 @@ def uploaded_file(monkeypatch):
 def test_whole_app_opens():
     app = AppTest.from_file(APP_FILE, default_timeout=20).run()
     assert not app.exception
-    assert app.title[0].value == "Upload a receipt"
+    assert app.title[0].value == "Dashboard"
 
 
 def test_button_is_disabled_until_the_form_is_complete():
@@ -428,3 +429,34 @@ def test_city_is_only_needed_when_a_limit_uses_it():
     today = date.today()
     assert find_missing_details("A", 50, today, Category.LAUNDRY, "", "Trip") == []
     assert find_missing_details("A", 50, today, Category.MEAL, "", "Trip") == ["city"]
+
+
+# ---------- Dashboard ----------
+
+def test_dashboard_figures():
+    save(*load_fake_receipts())
+    first = load_claims()[0]
+    first.status = ClaimStatus.APPROVED
+    database.update_claim(first.id, first)
+    app = screen("dashboard", "show_dashboard")
+    figures = {metric.label.split(": ")[-1]: metric.value for metric in app.metric}
+    # Vikram has 4 flagged lines and Meena has 2. Asha's claim is already decided.
+    assert figures == {"Waiting": "2", "Flagged lines": "6",
+                       "Claimed": "₹33,100.00", "Approved": "₹11,200.00"}
+
+
+def test_dashboard_lists_waiting_claims_with_most_problems_first():
+    save(*load_fake_receipts())
+    waiting = find_waiting_claims(load_claims())
+    assert [claim.employee_name for claim in waiting] == ["Vikram Singh", "Asha Rao", "Meena Iyer"]
+
+
+def test_dashboard_without_claims_and_when_all_are_decided():
+    app = screen("dashboard", "show_dashboard")
+    assert "no claims yet" in texts(app.info)
+    assert box(app.button, "Upload receipt")
+    save(fake(3))
+    claim = load_claims()[0]
+    claim.status = ClaimStatus.REJECTED
+    database.update_claim(claim.id, claim)
+    assert "Every claim has been decided" in texts(screen("dashboard", "show_dashboard").success)
