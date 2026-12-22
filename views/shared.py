@@ -1,4 +1,4 @@
-"""Small helpers used by more than one screen. Owner: Member 4."""
+"""Small helpers used by more than one screen."""
 
 import re
 

@@ -1,4 +1,4 @@
-"""Checks receipts against the policy. No AI is used here. Owner: Member 2.
+"""Checks receipts against the policy. No AI is used here.
 
 How check_claims() works, for each receipt:
   1. Is the bill a duplicate?                   -> Possible duplicate

@@ -1,4 +1,4 @@
-"""Instructions sent to Gemini. Owner: Member 1.
+"""Instructions sent to Gemini.
 
 Gemini only reads the receipt. It must never decide whether a claim is
 approved, because rules.py makes every policy check.

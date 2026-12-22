@@ -510,3 +510,9 @@ def test_older_saved_data_still_loads(policy):
     assert check_item(policy, "Lunch").outcome == Outcome.WITHIN_POLICY
     old_policy = policy.model_dump(mode="json", exclude={"not_reimbursable_kinds"})
     assert Policy.model_validate(old_policy) == policy
+
+
+@pytest.mark.parametrize("city", ["Gurgaon", "Gurugram", "Ghaziabad", "Faridabad", "Noida"])
+def test_delhi_ncr_cities_are_tier_1(policy, city):
+    result = check_claims([make(total_amount=1000, city=city)], policy)[0]
+    assert result.outcome == Outcome.WITHIN_POLICY and "Tier 1" in result.reason

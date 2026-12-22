@@ -1,6 +1,6 @@
 """Shared data structures used by every part of the app.
 
-Agree as a team before changing this file, because everyone's code uses it.
+Change this file with care, because every other file depends on it.
 
 A value of None means "missing or unreadable". Never replace it with a guess.
 All amounts are in rupees.

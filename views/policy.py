@@ -1,4 +1,4 @@
-"""Change limits and add rules. Owner: Member 4."""
+"""Change limits and add rules."""
 
 from datetime import date
 

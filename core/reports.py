@@ -1,4 +1,4 @@
-"""Creates the month-end report. Owner: Member 3."""
+"""Creates the month-end report."""
 
 import csv
 import io

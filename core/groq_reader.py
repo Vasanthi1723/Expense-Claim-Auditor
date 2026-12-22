@@ -1,4 +1,4 @@
-"""Sends a receipt to Groq, as an alternative to Gemini. Owner: Member 1.
+"""Sends a receipt to Groq, as an alternative to Gemini.
 
 This file only talks to Groq. extractor.py supplies the instructions and checks
 every value in the answer, exactly as it does for Gemini.

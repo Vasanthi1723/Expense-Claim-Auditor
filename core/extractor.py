@@ -1,4 +1,4 @@
-"""Reads receipts with Gemini or Groq. Owner: Member 1.
+"""Reads receipts with Gemini or Groq.
 
 What happens to each file:
   1. Check the file (type, size, blank or damaged)
@@ -412,6 +412,8 @@ def get_warnings(receipt: Receipt) -> list[str]:
     for name in RECEIPT_FIELDS:
         label = name.replace("_", " ").replace("gstin", "GSTIN").replace("gst", "GST")
         is_empty = getattr(receipt, name) in (None, [])
+        if name == "vendor" and not receipt.has_receipt:
+            continue  # Small claims without a receipt do not need a vendor
         if name == "line_items" and name in receipt.unreadable_fields:
             warnings.append("Some line items could not be read clearly. Please check them.")
         elif is_empty and name in receipt.unreadable_fields:

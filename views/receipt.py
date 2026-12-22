@@ -1,4 +1,4 @@
-"""Check and correct one receipt, then see its audit results. Owner: Member 4."""
+"""Check and correct one receipt, then see its audit results."""
 
 from datetime import date
 

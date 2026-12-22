@@ -1,4 +1,4 @@
-"""Finds bills claimed more than once (policy rule P10). Owner: Member 2."""
+"""Finds bills claimed more than once (policy rule P10)."""
 
 from difflib import SequenceMatcher
 

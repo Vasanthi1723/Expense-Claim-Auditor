@@ -1,4 +1,4 @@
-"""Month-end totals and CSV download. Owner: Member 4."""
+"""Month-end totals and CSV download."""
 
 import pandas as pd
 import streamlit as st

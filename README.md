@@ -1,20 +1,44 @@
 # Expense Claim Auditor
 
-A web app that helps a finance team check expense receipts against company policy.
+A web app that checks expense receipts against company policy and explains every problem.
 Built for Track 3 of the SIM AI Product Engineering Hackathon.
 
-**Current state:** all screens are built. Receipts, corrections, decisions and policy changes are saved.
+AI reads the receipt. Python rules decide. A person in finance signs off.
+
+## Features
+
+- Reads JPG, PNG and PDF receipts, including bills in Hindi and Telugu
+- Lets the user correct every detail, and asks when something is missing or unreadable
+- Gives every line one outcome with a reason: Within policy, Over limit, Needs info,
+  Possible duplicate or Not reimbursable
+- Finds duplicate bills and applies daily caps across all saved claims
+- Rejects alcohol, tobacco, fines and personal items, including well-known brand names
+- Accepts small claims without a receipt, up to the policy limits
+- Lets finance approve, reject or ask for information, with a note
+- Lets finance change limits and add rules without touching code
+- Shows claimed and approved totals, and exports a CSV report
 
 ## How it works
 
-1. Upload receipt photos or PDFs.
-2. Gemini or Groq reads the details.
-3. The user corrects anything that is wrong or missing.
-4. Python rules check each line against the policy.
-5. Finance approves, rejects or asks for information.
-6. Export the month-end report.
+1. **Upload** a receipt, or enter a small claim that has no receipt.
+2. **Check** what the AI read, and correct anything that is wrong.
+3. **Audit:** Python checks the claim together with all the others.
+4. **Review:** finance approves, rejects or asks for information.
+5. **Export** the month-end report.
 
-The AI only reads receipts. Python code makes every policy check.
+Each employee has one claim for each month. If a correction or policy change alters the result
+of a decided claim, it goes back for review.
+
+## Technology
+
+| Part | Used for |
+|---|---|
+| Python and Streamlit | The app and its screens |
+| Google Gemini or Groq | Reading receipts |
+| Pydantic | Checking that data is valid |
+| SQLite | Saving claims and the policy |
+| Pandas | Tables and totals |
+| pytest | Automatic tests |
 
 ## Set up
 
@@ -25,28 +49,32 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-Create the file `.streamlit/secrets.toml` with your own Gemini API key:
+Create the file `.streamlit/secrets.toml` with at least one API key:
 
 ```toml
 GEMINI_API_KEY = "paste-your-key-here"
-```
 
-To use Groq instead of Gemini, or as a backup, add:
-
-```toml
+# Optional: Groq, as the main provider or as a backup
 GROQ_API_KEY = "paste-your-key-here"
 GROQ_MODEL = "qwen/qwen3.8-27b"
-EXTRACTION_PROVIDER = "groq"
+
+# Which one to try first: "gemini" or "groq"
+EXTRACTION_PROVIDER = "gemini"
 ```
 
-`EXTRACTION_PROVIDER` is the one tried first. If both keys are set, the other is the backup.
-
-Git ignores this file. Never put the key in code, chat or GitHub.
+If both keys are set, the other provider is used when the first is unavailable.
+Git ignores this file. Never put a key in code, chat or GitHub.
 
 ## Run
 
 ```powershell
 .venv\Scripts\python -m streamlit run app.py
+```
+
+To test one receipt without the app:
+
+```powershell
+.venv\Scripts\python -m core.extractor sample_receipts/bill.jpg "Asha Rao" "Project visit"
 ```
 
 ## Test
@@ -55,22 +83,34 @@ Git ignores this file. Never put the key in code, chat or GitHub.
 .venv\Scripts\python -m pytest
 ```
 
+The tests use made-up AI answers, so they need no API key and cost nothing.
+
 ## Project files
 
-| File | Purpose | Owner |
-|---|---|---|
-| `app.py` | Starts the app and its menu | Member 4 |
-| `views/` | Upload, receipt, finance review, policy and report screens | Member 4 |
-| `core/models.py` | Shared data structures | Everyone |
-| `core/prompts.py`, `core/extractor.py`, `core/groq_reader.py` | AI instructions and calls | Member 1 |
-| `core/rules.py`, `core/duplicates.py`, `core/text_tools.py` | Policy and duplicate checks | Member 2 |
-| `core/database.py`, `core/reports.py` | Saving, loading and export | Member 3 |
-| `data/default_policy.json` | Starting policy limits | Member 2 |
-| `data/fake_receipts.json` | Made-up receipts with expected outcomes | Member 2 |
-| `tests/` | Automatic checks for each part | Each owner |
-| `sample_receipts/` | Local test receipts, ignored by Git | Member 1 |
+| File | Purpose |
+|---|---|
+| `app.py` | Starts the app and its menu |
+| `views/` | The screens |
+| `core/models.py` | Shared data structures |
+| `core/prompts.py` | Instructions for the AI |
+| `core/extractor.py`, `core/groq_reader.py` | Read receipts and check the AI's answers |
+| `core/rules.py`, `core/duplicates.py`, `core/text_tools.py` | Policy and duplicate checks |
+| `core/database.py`, `core/reports.py` | Saving, loading and export |
+| `data/default_policy.json` | Starting policy |
+| `data/fake_receipts.json` | Made-up receipts with expected outcomes |
+| `tests/` | Automatic tests |
 
-## Data safety
+## Known limits
 
-Use only sample receipts. The hosted app has no login, so anyone with the link can open it.
-The company GSTIN in the default policy is made up.
+- Telugu was misread by Groq in testing. Use Gemini first, and check names against the bill.
+- Free API plans have low daily limits.
+- Receipt photos are not stored, only the details read from them.
+- The app has no login, so use only sample receipts on a public link.
+- The company GSTIN in the starting policy is made up.
+
+## Who built this
+
+This is a solo project, completed independently by one person.
+
+It was built with AI assistance. Claude Code, an AI coding assistant, wrote much of the code,
+tests and documentation at the author's direction.

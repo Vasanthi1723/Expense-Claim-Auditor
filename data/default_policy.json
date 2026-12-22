@@ -2,7 +2,8 @@
   "company_name": "Meridian Services",
   "company_gstin": "36ABCDE1234F1Z5",
   "tier_1_cities": [
-    "Mumbai", "Delhi NCR", "Delhi", "New Delhi", "Gurugram", "Noida",
+    "Mumbai", "Delhi NCR", "Delhi", "New Delhi", "Gurugram", "Gurgaon", "Noida",
+    "Ghaziabad", "Faridabad",
     "Bengaluru", "Bangalore", "Hyderabad", "Chennai", "Kolkata"
   ],
   "tier_2_cities": [

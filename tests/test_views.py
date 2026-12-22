@@ -19,7 +19,7 @@ from views.policy import find_rule_problem
 from views.receipt import lines_to_table, table_to_lines
 from views.reports import summarise
 from views.shared import audit_all_claims, field_label, plain
-from views.upload import add_to_claim
+from views.upload import add_to_claim, find_missing_details
 
 APP_FILE = str(Path(__file__).parent.parent / "app.py")
 
@@ -229,7 +229,7 @@ def test_changed_audit_sends_a_decided_claim_back():
 
 @pytest.mark.parametrize("label, status", [
     ("Approve", ClaimStatus.APPROVED), ("Reject", ClaimStatus.REJECTED),
-    ("Needs review", ClaimStatus.NEEDS_REVIEW)])
+    ("Ask for info", ClaimStatus.NEEDS_REVIEW)])
 def test_finance_decision_and_note_are_saved(label, status):
     save(fake(4))
     app = screen("review", "show_review")
@@ -359,3 +359,72 @@ def test_kinds_that_are_not_paid_can_be_changed():
     assert load_policy().not_reimbursable_kinds == [ItemKind.TOBACCO]
     click(app, "Yes, use the starting policy")
     assert load_policy() == database.load_default_policy()
+
+
+def test_ask_for_info_keeps_the_stored_status():
+    save(fake(4))
+    app = screen("review", "show_review")
+    assert "Needs review" not in [button.label for button in app.button]
+    click(app, "Ask for info")
+    assert "waiting for information" in texts(app.success)
+    assert load_claims()[0].status.value == "Needs Review"
+
+
+# ---------- Claims without a receipt ----------
+
+def enter_small_claim(amount=120.0, category=Category.LOCAL_TRAVEL, city="Hyderabad",
+                      purpose="Orion visit", day=None):
+    app = screen("upload", "show_upload")
+    app.text_input(key="small-name").input("Asha Rao")
+    if amount is not None:
+        app.number_input(key="small-amount").set_value(amount)
+    app.date_input(key="small-date").set_value(day or date.today())
+    app.selectbox(key="small-category").select(category)
+    app.text_input(key="small-city").input(city)
+    app.text_input(key="small-purpose").input(purpose)
+    return click(app, "Save small claim")
+
+
+def test_small_claim_is_saved_once_and_checked():
+    app = enter_small_claim()
+    app.run()
+    claims = load_claims()
+    assert len(claims) == 1 and len(claims[0].receipts) == 1
+    receipt = claims[0].receipts[0]
+    assert (receipt.has_receipt, receipt.total_amount, receipt.category) == (
+        False, 120, Category.LOCAL_TRAVEL)
+    result = claims[0].results[0]
+    assert (result.outcome, result.policy_ref) == (Outcome.WITHIN_POLICY, "P2")
+    assert "Audit results" in texts(app.header)
+    assert not app.warning  # No vendor is needed
+
+
+@pytest.mark.parametrize("amount, outcome", [
+    (200.0, Outcome.WITHIN_POLICY), (200.5, Outcome.NEEDS_INFO)])
+def test_small_claim_limit(amount, outcome):
+    enter_small_claim(amount)
+    assert load_claims()[0].results[0].outcome == outcome
+
+
+def test_small_claims_share_the_monthly_cap():
+    for _ in range(5):
+        enter_small_claim(200.0)
+    enter_small_claim(50.0)
+    results = load_claims()[0].results
+    assert [r.outcome for r in results] == [Outcome.WITHIN_POLICY] * 5 + [Outcome.OVER_LIMIT]
+    assert results[-1].policy_ref == "P2" and results[-1].allowed_amount == 0
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"amount": None}, "amount"), ({"amount": 0.0}, "amount"), ({"city": ""}, "city"),
+    ({"purpose": " "}, "purpose")])
+def test_incomplete_small_claim_is_not_saved(change, message):
+    app = enter_small_claim(**change)
+    assert message in texts(app.error)
+    assert load_claims() == []
+
+
+def test_city_is_only_needed_when_a_limit_uses_it():
+    today = date.today()
+    assert find_missing_details("A", 50, today, Category.LAUNDRY, "", "Trip") == []
+    assert find_missing_details("A", 50, today, Category.MEAL, "", "Trip") == ["city"]

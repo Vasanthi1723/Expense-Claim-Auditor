@@ -1,4 +1,4 @@
-"""Loads starter data and saves claims in SQLite. Owner: Member 3.
+"""Loads starter data and saves claims in SQLite.
 
 The database is one file, data/claims.db, with three tables:
   claims             the latest version of each claim, with its audit results

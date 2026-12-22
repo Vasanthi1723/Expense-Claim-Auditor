@@ -1,4 +1,4 @@
-"""Finance review: approve, reject or ask for information. Owner: Member 4."""
+"""Finance review: approve, reject or ask for information."""
 
 import streamlit as st
 
@@ -17,7 +17,13 @@ from views.shared import (
 DECISIONS = {
     "Approve": ClaimStatus.APPROVED,
     "Reject": ClaimStatus.REJECTED,
-    "Needs review": ClaimStatus.NEEDS_REVIEW,
+    "Ask for info": ClaimStatus.NEEDS_REVIEW,  # The claim keeps waiting for a decision
+}
+# What the confirmation message says after each decision
+CONFIRMATIONS = {
+    ClaimStatus.APPROVED: "approved",
+    ClaimStatus.REJECTED: "rejected",
+    ClaimStatus.NEEDS_REVIEW: "waiting for information",
 }
 
 
@@ -71,7 +77,8 @@ def _show_claim(claim: Claim) -> None:
             for column, (label, status) in zip(st.columns(3), DECISIONS.items()):
                 if column.form_submit_button(label, width="stretch"):
                     save_decision(claim.id, status, note)
-                    set_message(f"{plain(claim.employee_name)}: {status.value}. Decision saved.")
+                    set_message(f"{plain(claim.employee_name)}: {CONFIRMATIONS[status]}. "
+                                "Decision saved.")
                     st.rerun()
 
 

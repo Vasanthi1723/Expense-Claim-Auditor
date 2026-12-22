@@ -1,4 +1,4 @@
-"""Small text helpers used by the rules and duplicate checks. Owner: Member 2."""
+"""Small text helpers used by the rules and duplicate checks."""
 
 import re
 import unicodedata
