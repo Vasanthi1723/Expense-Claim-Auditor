@@ -14,6 +14,8 @@ from views.shared import (
 )
 
 MEAL_TYPES = ["Breakfast", "Lunch", "Dinner", "Snack"]
+CATEGORIES_WITH_DETAILS = (Category.HOTEL, Category.MEAL, Category.CLIENT_MEAL,
+                           Category.INTERCITY_TRAVEL, Category.LAUNDRY)
 
 
 # ---------- Line items ----------
@@ -88,6 +90,7 @@ class Inputs:
 def show_inputs(receipt: Receipt) -> dict:
     """Show the boxes that matter for this category. Hidden fields keep their values."""
     inputs = Inputs(receipt)
+    st.markdown("**Bill details**")
     left, right = st.columns(2)
     with left:
         inputs.text("vendor")
@@ -108,6 +111,7 @@ def show_inputs(receipt: Receipt) -> dict:
         })
     inputs.values["line_items"] = table_to_lines(table)
 
+    st.markdown("**Amounts**")
     before, gst, total = st.columns(3)
     with before:
         inputs.amount("amount_before_gst", "Before GST (₹)")
@@ -117,6 +121,8 @@ def show_inputs(receipt: Receipt) -> dict:
         inputs.amount("total_amount", "Total (₹)")
 
     category = inputs.values["category"]
+    if category in CATEGORIES_WITH_DETAILS:
+        st.markdown(f"**{category.value} details**")
     if category == Category.HOTEL:
         left, right = st.columns(2)
         with left:

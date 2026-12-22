@@ -63,9 +63,10 @@ def test_dashboard_covers_every_employee(path, asha, ravi, meena, old_claim):
     app = page(path, meena, "accountant_dashboard", "show_dashboard", employees_page="employees",
                review_page="review")
     figures = {metric.label.split(": ")[-1]: metric.value for metric in app.metric}
-    assert figures == {"To review": "2", "Info requested": "0", "Claimed": "₹1,920.00",
-                       "Approved": "₹640.00"}
+    assert figures == {"Total claims": "3", "Pending review": "2", "Approved": "1",
+                       "Rejected": "0", "Info requested": "0", "Total claimed": "₹1,920.00"}
     text = everything(app)
+    assert "₹640.00 to be paid" in text
     assert "**1** employee account(s) not active" in text and "**1** older claim(s)" in text
     assert "Ravi Kumar \\(ravi\\)" in text
     click(app, "Review")

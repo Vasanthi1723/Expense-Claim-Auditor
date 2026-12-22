@@ -1,9 +1,7 @@
 """Accountants check every employee's claims here, and decide."""
 
-from collections import Counter
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
 
 from core.access import (
@@ -14,8 +12,9 @@ from core.auth import User
 from core.extractor import get_warnings
 from core.models import ClaimStatus, Receipt
 from views.claim_parts import (
-    close_claim, find_open_receipt, load_open_claim, month_name, open_claim, remove_and_refresh,
-    show_correction, show_file, show_history,
+    claim_number, close_claim, filter_claims, find_open_receipt, first_rows, load_open_claim,
+    month_name, newest_first, open_claim, remove_and_refresh, show_correction, show_extracted,
+    show_file, show_history, show_more_button, submitted_day,
 )
 from views.dashboard import count_problems
 from views.review import find_corrections
@@ -23,7 +22,7 @@ from views.shared import (
     OUTCOME_STYLES, STATUS_STYLES, claim_totals, field_label, money, plain, set_message,
     show_results,
 )
-from views.theme import card, page_header
+from views.theme import Table, card, empty_state, page_header, show_facts, split, trail
 
 DECISIONS = {
     "Approve": ClaimStatus.APPROVED,
@@ -36,10 +35,26 @@ CONFIRMATIONS = {
     ClaimStatus.INFO_REQUESTED: "sent back to the employee for information",
 }
 NO_OWNER, ALL = "Older claims without an account", "All claims"
-FILTERS = [*[status.value for status in ClaimStatus], NO_OWNER, ALL]
+FILTERS = {
+    **{status.value: lambda record, status=status: record.claim.status == status
+       for status in ClaimStatus},
+    NO_OWNER: lambda record: record.owner_id is None,
+    ALL: lambda record: True,
+}
+PENDING_FILTERS = {
+    "All pending claims": lambda record: True,
+    "With audit findings": lambda record: count_problems(record.claim).total() > 0,
+    "Without audit findings": lambda record: count_problems(record.claim).total() == 0,
+    NO_OWNER: FILTERS[NO_OWNER],
+}
+DECISION_ICONS = {
+    ClaimStatus.APPROVED: ":material/check_circle:",
+    ClaimStatus.REJECTED: ":material/cancel:",
+    ClaimStatus.INFO_REQUESTED: ":material/help:",
+}
 
-# These are shown in their own way, or are not useful to an accountant
-HIDDEN_FIELDS = {"id", "employee_name", "line_items", "unreadable_fields", "has_receipt"}
+# The two lists. Each remembers its own open claim
+ALL_LIST, PENDING_LIST = "all", "pending"
 
 
 def owner_name(record: ClaimRecord) -> str:
@@ -49,51 +64,39 @@ def owner_name(record: ClaimRecord) -> str:
 
 # ---------- Summary ----------
 
-def show_claim_summary(record: ClaimRecord) -> None:
-    claim = record.claim
-    claimed, allowed, _ = claim_totals(claim)
-    color, icon = STATUS_STYLES[claim.status]
-    st.badge(claim.status.value, color=color, icon=icon)
-    st.markdown(f"**{plain(owner_name(record))}** · {month_name(claim)} · "
-                f"{len(claim.receipts)} receipt(s)")
-    st.markdown(f"Claimed **{money(claimed)}** · Allowed by policy **{money(allowed)}**")
-    problems: Counter = count_problems(claim)
-    with st.container(horizontal=True, gap="small"):
-        for outcome, (color, icon) in OUTCOME_STYLES.items():
-            if problems[outcome]:
-                st.badge(f"{problems[outcome]} {outcome.value}", color=color, icon=icon)
+def _problem_badges(record: ClaimRecord) -> str:
+    """The lines that are not within policy, counted by outcome."""
+    problems = count_problems(record.claim)
+    return " ".join(f":{color}-badge[{icon} {problems[outcome]} {outcome.value}]"
+                    for outcome, (color, icon) in OUTCOME_STYLES.items() if problems[outcome])
+
+
+def most_urgent_first(records: list[ClaimRecord]) -> list[ClaimRecord]:
+    """The claims with the most problems first. Newer claims come first when it is equal."""
+    return sorted(newest_first(records), key=lambda r: -count_problems(r.claim).total())
+
+
+def show_claims_table(name: str, records: list[ClaimRecord]) -> bool:
+    """List claims in the given order. Returns True after Review opened one of them."""
+    table = Table(name, {"Claim ID": 1.4, "Employee": 2, "Submitted": 1.2, "Amount": 1.2,
+                         "Status": 1.5, "": 1}, numbers=("Amount",))
+    opened = False
+    for record in records:
+        claim = record.claim
+        color, icon = STATUS_STYLES[claim.status]
+        number, employee, day, amount, status, action = table.row(
+            claim.id, _problem_badges(record))
+        number.markdown(f"**{plain(claim_number(claim))}**")
+        employee.markdown(plain(owner_name(record)))
+        day.markdown(submitted_day(claim))
+        amount.markdown(f"**{money(claim_totals(claim)[0])}**")
+        status.badge(claim.status.value, color=color, icon=icon)
+        opened |= action.button("Review", key=f"{name}-{claim.id}", width="stretch",
+                                on_click=open_claim, args=(record,))
+    return opened
 
 
 # ---------- One receipt ----------
-
-def _show_value(value) -> str:
-    if isinstance(value, bool):
-        return "Yes" if value else "No"
-    if isinstance(value, float):
-        return money(value)
-    if isinstance(value, list):
-        return ", ".join(value)
-    return value.strftime("%d %b %Y") if hasattr(value, "strftime") else (
-        str(getattr(value, "value", value)))
-
-
-def _show_extracted(receipt: Receipt) -> None:
-    """Show every detail that was read from the receipt or typed by a person."""
-    left, right = st.columns(2)
-    shown = [(name, getattr(receipt, name)) for name in Receipt.model_fields
-             if name not in HIDDEN_FIELDS]
-    shown = [(name, value) for name, value in shown if value not in (None, "", [])]
-    for position, (name, value) in enumerate(shown):
-        (left if position % 2 == 0 else right).markdown(
-            f"{field_label(name)}  \n**{plain(_show_value(value))}**")
-    if receipt.line_items:
-        st.dataframe(pd.DataFrame({
-            "Description": [item.description or "Unreadable" for item in receipt.line_items],
-            "Amount": [money(item.amount) if item.amount is not None else "Unreadable"
-                       for item in receipt.line_items],
-            "Kind": [item.kind.value if item.kind else "Not set" for item in receipt.line_items],
-        }), hide_index=True, width="stretch")
-
 
 def _show_receipt(database: Path, user: User, record: ClaimRecord, receipt: Receipt,
                   original: Receipt) -> None:
@@ -104,23 +107,25 @@ def _show_receipt(database: Path, user: User, record: ClaimRecord, receipt: Rece
         if receipt.unreadable_fields:
             names = ", ".join(field_label(name) for name in receipt.unreadable_fields)
             st.warning(f"Nobody has confirmed: {names}", icon=":material/visibility_off:")
-        file_side, details_side = st.columns([2, 3])
+        file_side, details_side = split(f"receipt-{receipt.id}", [2, 3])
         with file_side:
+            st.markdown("**Receipt**")
             show_file(database, user, record.claim, receipt)
         with details_side:
-            _show_extracted(receipt)
+            st.markdown("**Expense details**")
+            show_extracted(receipt)
             corrections = find_corrections(original, receipt)
             if corrections:
                 st.caption(f"Corrected by a person: {', '.join(corrections)}")
-        st.markdown("**Audit results**")
-        show_results(receipt, record.claim.results)
-        with st.container(horizontal=True):
-            st.button("Correct details", key=f"correct-{receipt.id}", icon=":material/edit:",
-                      on_click=open_claim, args=(record, receipt.id))
-            with st.popover("Remove"):
-                st.write("This deletes the receipt and its details.")
-                if st.button("Yes, remove it", key=f"remove-{receipt.id}"):
-                    remove_and_refresh(database, user, record, receipt)
+            st.markdown("**Audit results**")
+            show_results(receipt, record.claim.results)
+            with st.container(horizontal=True):
+                st.button("Correct details", key=f"correct-{receipt.id}", icon=":material/edit:",
+                          on_click=open_claim, args=(record, receipt.id))
+                with st.popover("Remove"):
+                    st.write("This deletes the receipt and its details.")
+                    if st.button("Yes, remove it", key=f"remove-{receipt.id}"):
+                        remove_and_refresh(database, user, record, receipt)
 
 
 # ---------- Deciding ----------
@@ -182,8 +187,10 @@ def _show_decision(database: Path, user: User, record: ClaimRecord) -> None:
             pressed = None
             for column, (label, status) in zip(st.columns(3), DECISIONS.items()):
                 kind = "primary" if status == ClaimStatus.APPROVED else "secondary"
-                if column.form_submit_button(label, type=kind, width="stretch"):
-                    pressed = status
+                with column, st.container(key=f"decide-{status.name.lower()}"):
+                    if st.form_submit_button(label, type=kind, width="stretch",
+                                             icon=DECISION_ICONS[status]):
+                        pressed = status
         if pressed:
             _decide(database, user, record, pressed, note)
 
@@ -224,10 +231,23 @@ def _show_link_form(database: Path, user: User, record: ClaimRecord) -> None:
 
 def _show_claim(database: Path, user: User, record: ClaimRecord) -> None:
     claim = record.claim
+    pending = st.session_state.get("claim_list") == PENDING_LIST
+    trail("Pending Review" if pending else "All Claims", plain(claim_number(claim)),
+          back="Back to the list", on_click=close_claim)
     page_header(plain(claim.employee_name), f"Claim for {month_name(claim)}")
-    st.button("All claims", icon=":material/arrow_back:", on_click=close_claim)
+    claimed, allowed, undecided = claim_totals(claim)
+    color, icon = STATUS_STYLES[claim.status]
     with card("claim"):
-        show_claim_summary(record)
+        show_facts({
+            "Status": f":{color}-badge[{icon} {claim.status.value}]",
+            "Submitted": submitted_day(claim),
+            "Receipts": str(len(claim.receipts)),
+            "Claimed": f"**{money(claimed)}**",
+            "Allowed by policy": f"**{money(allowed)}**",
+        })
+        st.markdown(_problem_badges(record) or "Every line is within policy.")
+        if undecided:
+            st.caption(f"{undecided} line(s) need more details. They count as ₹0 until then.")
         employee = next((e for e in list_employees(database, user) if e.id == record.owner_id),
                         None)
         if employee:
@@ -241,42 +261,84 @@ def _show_claim(database: Path, user: User, record: ClaimRecord) -> None:
     originals = {r.id: r for r in get_original_receipts(database, user, claim.id)}
     for receipt in claim.receipts:
         _show_receipt(database, user, record, receipt, originals.get(receipt.id, receipt))
-    _show_decision(database, user, record)
-    show_history(database, user, claim)
+    decision_side, history_side = split("decision", [3, 2])
+    with decision_side:
+        _show_decision(database, user, record)
+    with history_side:
+        show_history(database, user, claim)
 
 
-def _matches(record: ClaimRecord, choice: str, search: str) -> bool:
-    if choice == NO_OWNER and record.owner_id is not None:
-        return False
-    if choice not in (NO_OWNER, ALL) and record.claim.status.value != choice:
-        return False
-    return search.lower() in owner_name(record).lower()
+def _search_text(record: ClaimRecord) -> str:
+    return f"{owner_name(record)} {claim_number(record.claim)}"
 
 
-def show_review(database: Path, user: User) -> None:
+def _show_open_claim(database: Path, user: User, claim_list: str) -> bool:
+    """Show the open claim or receipt. Returns False when the list should be shown."""
+    if st.session_state.get("claim_list", claim_list) != claim_list:
+        close_claim()  # It was opened from the other list
+        _cancel_approval()
+    st.session_state.claim_list = claim_list
     record = load_open_claim(database, user)
-    if record:
-        receipt = find_open_receipt(record)
-        if receipt:
-            show_correction(database, user, record, receipt)
-        else:
-            _show_claim(database, user, record)
-        return
+    if not record:
+        return False
+    receipt = find_open_receipt(record)
+    if receipt:
+        show_correction(database, user, record, receipt)
+    else:
+        _show_claim(database, user, record)
+    return True
 
-    page_header("Review claims", "Claims from every employee.")
+
+def _show_damaged(database: Path, user: User) -> None:
     damaged = find_damaged_claims(database, user)
     if damaged:
-        st.error(f"These saved claims are damaged and cannot be shown: {', '.join(damaged)}")
-    records = list_claims(database, user)
-    left, right = st.columns(2)
-    choice = left.selectbox("Show", FILTERS)
-    search = right.text_input("Employee name or username").strip()
-    shown = [r for r in records if _matches(r, choice, search)]
-    st.caption(f"{len(shown)} of {len(records)} claims")
-    if not shown:
-        st.info("There are no claims to show here.")
-    for record in shown:
-        with card(f"claim-{record.claim.id}"):
-            show_claim_summary(record)
-            st.button("Review", key=f"review-{record.claim.id}", icon=":material/fact_check:",
-                      on_click=open_claim, args=(record,))
+        st.error(f"These saved claims are damaged and cannot be shown: {', '.join(damaged)}",
+                 icon=":material/error:")
+
+
+def _show_list(name: str, records: list[ClaimRecord], choices: dict, first: str) -> None:
+    shown = filter_claims(name, records, choices, _search_text, "Employee name or username",
+                          "Name, username or claim ID", first)
+    if shown:
+        show_claims_table(name, first_rows(name, shown))
+        show_more_button(name, shown)
+    else:
+        with card("no-match"):
+            empty_state("match", "There are no claims to show here",
+                        "Try another search or filter.", ":material/search_off:")
+
+
+def show_review(database: Path, user: User, first: str = ClaimStatus.NEEDS_REVIEW.value) -> None:
+    """Every claim, with filters. first is the filter that is chosen at the start."""
+    if _show_open_claim(database, user, ALL_LIST):
+        return
+    page_header("All Claims", "Claims from every employee.")
+    _show_damaged(database, user)
+    _show_list("all", newest_first(list_claims(database, user)), FILTERS, first)
+
+
+def show_all_claims(database: Path, user: User) -> None:
+    show_review(database, user, first=ALL)
+
+
+def show_pending(database: Path, user: User) -> None:
+    """Only the claims that wait for a decision. The ones with the most problems are first."""
+    if _show_open_claim(database, user, PENDING_LIST):
+        return
+    page_header("Pending Review", "Claims with the most audit findings come first.")
+    _show_damaged(database, user)
+    waiting = most_urgent_first([record for record in list_claims(database, user)
+                                 if record.claim.status == ClaimStatus.NEEDS_REVIEW])
+    if not waiting:
+        with card("nothing-waiting"):
+            empty_state("waiting", "Nothing is waiting for you", "Every claim has been looked at.",
+                        ":material/task_alt:")
+        return
+    findings = sum(count_problems(record.claim).total() > 0 for record in waiting)
+    with card("queue"):
+        show_facts({
+            "Waiting for a decision": f"**{len(waiting)}**",
+            "Amount waiting": f"**{money(sum(claim_totals(r.claim)[0] for r in waiting))}**",
+            "With audit findings": f"**{findings}**",
+        })
+    _show_list("pending", waiting, PENDING_FILTERS, "All pending claims")

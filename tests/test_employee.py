@@ -134,8 +134,9 @@ def test_dashboard_shows_only_this_employees_figures(path, asha, ravi, meena):
     decide_claim(path, meena, first.claim.id, first.version, APPROVED)
     app = page(path, asha, "employee_dashboard", "show_dashboard")
     figures = {metric.label.split(": ")[-1]: metric.value for metric in app.metric}
-    assert figures == {"Your reply": "0", "In review": "0",
-                       "Claimed": "₹640.00", "Approved": "₹640.00"}
+    assert figures == {"Total submitted": "₹640.00", "Pending": "0", "Approved": "1",
+                       "Rejected": "0", "Info requested": "0"}
+    assert "₹640.00 to be paid" in everything(app)
     assert "Nothing to do" in everything(app)
 
 
@@ -143,7 +144,7 @@ def test_dashboard_for_a_new_employee(path, asha, ravi):
     submit_receipt(path, ravi, travel("r1"), PNG)
     app = page(path, asha, "employee_dashboard", "show_dashboard")
     assert "You have no claims yet" in everything(app) and not app.metric
-    assert click(app, "Submit a receipt").session_state["went_to"] == "submit"
+    assert click(app, "Submit new expense").session_state["went_to"] == "submit"
 
 
 def test_dashboard_reply_opens_the_right_claim(path, asha, meena):
@@ -263,7 +264,7 @@ def test_full_reply_workflow(path, asha, meena):
     claim_id = record.claim.id
     record = decide_claim(path, meena, claim_id, record.version, INFO, "Which client?")
 
-    app = click(my_claims(path, asha), "Open")
+    app = click(my_claims(path, asha), "View")
     assert "The accountant asks:** Which client?" in everything(app)
     click(app, "Correct details")
     assert app.title[0].value == "Check the details" and "Which client?" in everything(app)
@@ -374,7 +375,7 @@ def test_account_turned_off_while_signed_in(path, asha, portal):
 def test_accountant_does_not_get_the_employee_pages(path, meena, portal):
     sign_in(portal, "meena")
     assert portal.title[0].value == "Accountant dashboard"
-    assert not any(button.label == "Submit a receipt" for button in portal.button)
+    assert not any(button.label == "Submit new expense" for button in portal.button)
 
 
 def test_employee_pages_only_use_the_protected_functions():
@@ -387,8 +388,3 @@ def test_employee_pages_only_use_the_protected_functions():
                 assert [item.name for item in node.names] == ["StorageError"], name
             if isinstance(node, ast.Import):
                 assert not any(item.name.startswith("core") for item in node.names), name
-
-
-def test_normal_app_does_not_use_the_portal():
-    code = (PROJECT / "app.py").read_text(encoding="utf-8")
-    assert "portal" not in code and "employee_" not in code and "login" not in code

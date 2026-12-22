@@ -1,7 +1,7 @@
 """Upgrades a claims database so that it can hold user accounts.
 
-Nothing in the app calls this file yet. The caller must always say which
-database to upgrade, so the real one can never be upgraded by accident.
+Only manage_users.py uses this. The caller must always say which database to
+upgrade, so one is never upgraded by accident.
 
 Version 0 is the original database. Version 1 adds:
   users          accounts, with a role of employee or accountant
@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from core.database import StorageError
+from core.database import CREATE_TABLES, StorageError
 
 LATEST_VERSION = 1
 
@@ -184,6 +184,32 @@ def _upgrade(connection, path: Path) -> MigrationReport:
     if _check_tables(connection) != before:
         raise StorageError("The database was not upgraded, because existing data changed.")
     return MigrationReport(upgraded=True, backup=backup, tables=before)
+
+
+def create_database(path: Path, copy_from: Path | None = None) -> MigrationReport:
+    """Make a new database that is ready to use, empty or as a copy of an older one.
+
+    The older database is only read. An existing file at `path` is never replaced.
+    """
+    path = Path(path)
+    if path.exists():
+        raise StorageError(f"{path} already exists, so it was not replaced.")
+    expected = inspect_database(copy_from) if copy_from else None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(path)) as target:
+            if copy_from:
+                with closing(_connect(copy_from, read_only=True)) as source:
+                    source.backup(target)
+            else:
+                target.executescript(CREATE_TABLES)
+        report = migrate_database(path)
+        if expected is not None and report.tables != expected:
+            raise StorageError("The copy does not match the older database.")
+        return report
+    except (sqlite3.Error, OSError, StorageError) as error:
+        path.unlink(missing_ok=True)  # Only this unfinished copy
+        raise StorageError(f"The database was not created: {error}") from error
 
 
 def restore_backup(backup: Path, path: Path) -> Path:

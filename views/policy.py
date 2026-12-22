@@ -7,6 +7,7 @@ import streamlit as st
 from core.database import StorageError, load_default_policy, load_policy, save_policy
 from core.models import Category, CustomRule, ItemKind, Outcome, Policy, TierLimits
 from views.shared import audit_all_claims, plain, sent_back_text, set_message
+from views.theme import card, page_header
 
 TIERED_LIMITS = {
     "hotel_per_night": "Hotel per night, before GST",
@@ -23,6 +24,18 @@ LIMITS = {
     "no_receipt_monthly_cap": "Monthly cap without receipts (₹)",
     "finance_head_approval_above": "Finance head approval above (₹)",
 }
+# How the limits are grouped: (title, explanation, limits by city tier, other limits)
+SECTIONS = [
+    ("Hotels and meals", "The most that is paid. Hotel and daily meal limits depend on the city.",
+     ["hotel_per_night", "meals_per_day"], ["client_meal_per_head"]),
+    ("Travel and laundry", "Daily limits, when a flight needs approval, and when laundry is paid.",
+     [], ["local_travel_per_day", "flight_approval_above", "laundry_per_day",
+          "laundry_trip_longer_than_nights"]),
+    ("Receipts and deadlines", "How soon to claim, and what is paid without a receipt.",
+     [], ["claim_window_days", "receipt_required_above", "no_receipt_monthly_cap"]),
+    ("Extra approval", "Above this total for a month, the finance head must also approve.",
+     [], ["finance_head_approval_above"]),
+]
 LISTS = {
     "not_reimbursable_keywords": "Words that are not reimbursable",
     "tier_1_cities": "Tier 1 cities",
@@ -73,27 +86,39 @@ def find_rule_problem(field: str, operator: str, value: str) -> str | None:
     return None
 
 
-def _show_limits(policy: Policy, save) -> None:
-    with st.form("limits"):
-        changes = {}
-        for name, label in TIERED_LIMITS.items():
-            st.markdown(f"**{label}**")
-            tiers = {}
-            for number, column in enumerate(st.columns(3), start=1):
-                tier = f"tier_{number}"
-                tiers[tier] = column.number_input(
-                    f"Tier {number} (₹)", min_value=0.0, step=100.0, format="%.0f",
-                    value=float(getattr(getattr(policy, name), tier)), key=f"{name}-{tier}")
-            changes[name] = TierLimits(**tiers)
+def _show_tiers(policy: Policy, name: str) -> TierLimits:
+    """One limit with a box for each city tier."""
+    st.markdown(f"**{TIERED_LIMITS[name]}**")
+    tiers = {}
+    for number, column in enumerate(st.columns(3), start=1):
+        tier = f"tier_{number}"
+        tiers[tier] = column.number_input(
+            f"Tier {number} (₹)", min_value=0.0, step=100.0, format="%.0f",
+            value=float(getattr(getattr(policy, name), tier)), key=f"{name}-{tier}")
+    return TierLimits(**tiers)
 
-        st.markdown("**Other limits**")
-        columns = st.columns(2)
-        for position, (name, label) in enumerate(LIMITS.items()):
-            value = getattr(policy, name)
-            is_whole = isinstance(value, int)
-            changes[name] = columns[position % 2].number_input(
-                label, min_value=0 if is_whole else 0.0, step=1 if is_whole else 100.0,
-                format="%d" if is_whole else "%.0f", value=value, key=name)
+
+def _show_limit(policy: Policy, name: str) -> float:
+    value = getattr(policy, name)
+    is_whole = isinstance(value, int)
+    return st.number_input(
+        LIMITS[name], min_value=0 if is_whole else 0.0, step=1 if is_whole else 100.0,
+        format="%d" if is_whole else "%.0f", value=value, key=name)
+
+
+def _show_limits(policy: Policy, save) -> None:
+    with st.form("limits", border=False):
+        changes = {}
+        for number, (title, explanation, tiered, others) in enumerate(SECTIONS):
+            with card(f"limits-{number}"):
+                st.subheader(title)
+                st.caption(explanation)
+                for name in tiered:
+                    changes[name] = _show_tiers(policy, name)
+                columns = st.columns(2 if len(others) == 4 else 3)
+                for position, name in enumerate(others):
+                    with columns[position % len(columns)]:
+                        changes[name] = _show_limit(policy, name)
 
         with st.expander("Company GSTIN, cities and words"):
             changes["company_gstin"] = st.text_input(
@@ -113,17 +138,17 @@ def _show_limits(policy: Policy, save) -> None:
 
 
 def _show_rules(policy: Policy, save) -> None:
-    st.header("Extra rules")
+    st.subheader("Extra rules")
     st.caption("Extra rules can make the policy stricter, but never more generous.")
     for position, rule in enumerate(policy.custom_rules):
-        with st.container(border=True):
+        with card(f"rule-{position}"):
             label = RULE_FIELDS.get(rule.field, (rule.field, ""))[0]
             value = "" if rule.operator == "is missing" else f" {rule.value}"
             st.markdown(f"**{plain(rule.name)}**")
             st.caption(plain(
                 f"{rule.category.value if rule.category else 'Any category'}: if {label} "
                 f"{OPERATORS.get(rule.operator, rule.operator)}{value}, then {rule.outcome.value}"))
-            if st.button("Delete rule", key=f"delete-rule-{position}"):
+            if st.button("Delete rule", key=f"delete-rule-{position}", icon=":material/delete:"):
                 del policy.custom_rules[position]
                 save(policy, "Rule deleted.")
 
@@ -155,7 +180,7 @@ def _show_rules(policy: Policy, save) -> None:
 
 def show_policy_page(load, save) -> None:
     """load() returns the policy. save(policy, message) stores it and refreshes the page."""
-    st.title("Policy")
+    page_header("Policy", "Saving a change checks every claim again.")
     try:
         policy = load()
     except StorageError as error:
@@ -165,8 +190,7 @@ def show_policy_page(load, save) -> None:
         _show_limits(policy, save)
         _show_rules(policy, save)
 
-    st.divider()
-    with st.popover("Go back to the starting policy"):
+    with st.popover("Go back to the starting policy", icon=":material/restart_alt:"):
         st.write("This removes your changed limits and extra rules.")
         if st.button("Yes, use the starting policy"):
             for name in [*LIMITS, *LISTS, "company_gstin", "not_reimbursable_kinds",

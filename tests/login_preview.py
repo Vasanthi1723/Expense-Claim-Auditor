@@ -1,7 +1,7 @@
 """Try the login screen by itself, with a separate test database.
 
 Run with: python -m streamlit run tests/login_preview.py
-It never opens data/claims.db, and it is not part of the normal app.
+It never opens data/claims.db.
 """
 
 import os

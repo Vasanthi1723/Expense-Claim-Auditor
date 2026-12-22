@@ -1,7 +1,7 @@
 """Try the employee and accountant portal with a separate test database.
 
 Run with: python -m streamlit run tests/portal_preview.py
-It never opens data/claims.db, and it is not part of the normal app.
+It never opens data/claims.db.
 
 The AI is pretend here, so no Gemini or Groq quota is used. To use the real AI,
 set EXPENSE_REAL_AI=1 before starting.
@@ -24,8 +24,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from core import auth  # noqa: E402
 from core.database import CREATE_TABLES, keep_original_receipts, load_default_policy  # noqa: E402
 from core.migrations import migrate_database  # noqa: E402
-from core.models import Category, Claim, ItemKind, LineItem, Receipt  # noqa: E402
+from core.models import Claim  # noqa: E402
 from core.rules import check_claims  # noqa: E402
+from tests.pretend_ai import pretend_to_read  # noqa: E402
 from views import employee_submit  # noqa: E402
 from views.portal import show_portal  # noqa: E402
 from views.theme import apply_theme  # noqa: E402
@@ -33,17 +34,6 @@ from views.theme import apply_theme  # noqa: E402
 FOLDER = Path(os.environ.get("EXPENSE_TEST_FOLDER")
               or Path(tempfile.gettempdir()) / "expense-auditor-portal-test")
 DATABASE = FOLDER / "test-portal.db"
-
-
-def pretend_to_read(file, employee_name, note, submitted_on):
-    """A made-up taxi bill, with one detail the AI "could not read"."""
-    number = uuid4().hex[:6].upper()
-    return Receipt(
-        id=uuid4().hex, employee_name=employee_name, submitted_on=submitted_on,
-        employee_note=note, file_name=file.name, vendor=f"Test Cabs {number}", bill_number=number,
-        expense_date=submitted_on, category=Category.LOCAL_TRAVEL, city="Hyderabad",
-        line_items=[LineItem(description="Taxi fare", amount=640, kind=ItemKind.TRAVEL)],
-        amount_before_gst=640, gst_amount=0, total_amount=640, unreadable_fields=["line_items"])
 
 
 def add_older_claim():

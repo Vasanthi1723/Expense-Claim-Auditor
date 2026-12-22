@@ -49,7 +49,7 @@ def set_message(text: str) -> None:
 
 def show_message() -> None:
     if "message" in st.session_state:
-        st.success(st.session_state.pop("message"))
+        st.success(st.session_state.pop("message"), icon=":material/check_circle:")
 
 
 # ---------- Claims ----------
@@ -94,9 +94,10 @@ def show_results(receipt: Receipt, results: list[AuditResult]) -> None:
             name = receipt.line_items[result.line_index].description or "Unreadable line"
         color, icon = OUTCOME_STYLES[result.outcome]
         with st.container(border=True):
-            st.badge(result.outcome.value, color=color, icon=icon)
-            st.markdown(f"**{plain(name)}**")
-            st.markdown(f"Claimed {money(result.claimed_amount)} · "
-                        f"Allowed **{money(result.allowed_amount)}**")
+            left, right = st.columns([3, 2], vertical_alignment="center")
+            left.markdown(f"**{plain(name)}**")
             rule = f" (rule {result.policy_ref})" if result.policy_ref else ""
-            st.caption(plain(result.reason + rule))
+            left.caption(plain(result.reason + rule))
+            right.badge(result.outcome.value, color=color, icon=icon)
+            right.markdown(f"Claimed {money(result.claimed_amount)} · "
+                           f"Allowed **{money(result.allowed_amount)}**")

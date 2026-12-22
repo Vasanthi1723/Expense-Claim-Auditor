@@ -1,4 +1,4 @@
-"""Decides who may see or change each claim. The normal app does not use this yet.
+"""Decides who may see or change each claim.
 
 Every function needs the database and the signed-in user. The user's role is
 read again from the database each time, so an old or altered User is no help.

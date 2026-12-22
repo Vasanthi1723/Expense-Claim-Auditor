@@ -13,6 +13,7 @@ from core.database import (
     get_claim_by_id, load_claims, load_fake_receipts, load_original_receipts, load_policy,
 )
 from core.extractor import ExtractionError
+from core.migrations import create_database
 from core.models import Category, ClaimStatus, ItemKind, Outcome
 from views import upload
 from views.dashboard import find_waiting_claims
@@ -76,10 +77,14 @@ def uploaded_file(monkeypatch):
     monkeypatch.setattr(upload.st, "file_uploader", lambda *args, **options: file)
 
 
-def test_whole_app_opens():
+def test_whole_app_opens(monkeypatch, tmp_path):
+    create_database(tmp_path / "new.db")
+    monkeypatch.setenv("EXPENSE_DATABASE", str(tmp_path / "new.db"))
     app = AppTest.from_file(APP_FILE, default_timeout=20).run()
     assert not app.exception
-    assert app.title[0].value == "Dashboard"
+    assert app.title[0].value == "Expense Claim Auditor"
+    assert box(app.button, "Sign in")  # Nothing is shown before signing in
+    assert not app.metric and not app.error
 
 
 def test_button_is_disabled_until_the_form_is_complete():
@@ -337,8 +342,9 @@ def test_claimed_and_approved_are_separate():
 
 # ---------- Errors and text ----------
 
-def test_database_error_is_shown_not_crashed(temporary_database):
+def test_database_error_is_shown_not_crashed(temporary_database, monkeypatch):
     temporary_database.write_bytes(b"This is not a database. " * 100)
+    monkeypatch.setenv("EXPENSE_DATABASE", str(temporary_database))
     app = AppTest.from_file(APP_FILE, default_timeout=20)
     app.session_state["open_receipt"] = ("C1", "R1")
     app.run()

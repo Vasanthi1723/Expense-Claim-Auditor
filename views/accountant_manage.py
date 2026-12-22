@@ -13,7 +13,7 @@ from core.models import Policy
 from views.policy import show_policy_page
 from views.reports import show_reports_page
 from views.shared import plain, sent_back_text, set_message
-from views.theme import card, page_header
+from views.theme import Table, card, empty_state, page_header
 
 
 # ---------- Employees ----------
@@ -30,25 +30,34 @@ def _set_active(database: Path, user: User, employee: User, active: bool) -> Non
 
 
 def show_employees(database: Path, user: User) -> None:
-    page_header("Employees", "Activate a new account only when you know who it belongs to.")
+    page_header("Employee Management", "Activate a new account only when you know who it belongs to.")
     employees = list_employees(database, user)
     if not employees:
-        st.info("There are no employee accounts yet.")
+        with card("no-employees"):
+            empty_state("employees", "There are no employee accounts yet",
+                        "Employees create their own account on the sign-in page.",
+                        ":material/group:")
+        return
+    active = sum(employee.active for employee in employees)
+    st.caption(f"{active} active · {len(employees) - active} not active")
+    table = Table("employees", {"Employee": 2, "Username": 1.6, "Role": 1.1, "Account": 1.3,
+                                "": 1.3})
     for employee in sorted(employees, key=lambda e: e.active):  # Not active first
-        with card(f"employee-{employee.id}"):
-            if employee.active:
-                st.badge("Active", color="green", icon=":material/check_circle:")
-            else:
-                st.badge("Not active", color="orange", icon=":material/person_off:")
-            st.markdown(f"**{plain(employee.full_name)}** · {plain(employee.username)}")
-            if not employee.active:
-                if st.button("Activate", key=f"activate-{employee.id}", type="primary"):
-                    _set_active(database, user, employee, True)
-                continue
-            with st.popover("Deactivate"):
-                st.write("They will be signed out and cannot sign in. Their claims are kept.")
-                if st.button("Yes, deactivate", key=f"deactivate-{employee.id}"):
-                    _set_active(database, user, employee, False)
+        name, username, role, account, action = table.row(str(employee.id))
+        name.markdown(f"**{plain(employee.full_name)}**")
+        username.markdown(plain(employee.username))
+        role.markdown(employee.role.value.capitalize())
+        if not employee.active:
+            account.badge("Not active", color="orange", icon=":material/person_off:")
+            if action.button("Activate", key=f"activate-{employee.id}", type="primary",
+                             width="stretch"):
+                _set_active(database, user, employee, True)
+            continue
+        account.badge("Active", color="green", icon=":material/check_circle:")
+        with action.popover("Deactivate", width="stretch"):
+            st.write("They will be signed out and cannot sign in. Their claims are kept.")
+            if st.button("Yes, deactivate", key=f"deactivate-{employee.id}"):
+                _set_active(database, user, employee, False)
 
 
 # ---------- Policy ----------

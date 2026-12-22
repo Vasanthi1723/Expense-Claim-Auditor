@@ -1,7 +1,7 @@
 """User accounts: registration, login and password storage.
 
-The normal app does not use this file yet. Every function must be told which
-database to use, and refuses one that has not been upgraded for accounts.
+Every function must be told which database to use, and refuses one that has not
+been upgraded for accounts.
 
 Passwords are never stored, logged or shown. Only a scrypt hash is saved.
 """

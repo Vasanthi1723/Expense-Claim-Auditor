@@ -1,6 +1,10 @@
-"""Manage accounts from the terminal. This is the only way to create an accountant.
+"""Set up the database and manage accounts from the terminal.
+
+This is the only way to create an accountant.
 
 Examples:
+  python manage_users.py --database "C:/path/claims.db" set-up
+  python manage_users.py --database "C:/path/claims.db" set-up --copy-from data/claims.db
   python manage_users.py --database "C:/path/claims.db" create-accountant asha "Asha Rao"
   python manage_users.py --database "C:/path/claims.db" activate ravi
   python manage_users.py --database "C:/path/claims.db" deactivate ravi
@@ -21,6 +25,7 @@ from core.auth import (
     MIN_PASSWORD_LENGTH, AccountError, create_accountant, list_users, reset_password, set_active,
 )
 from core.database import StorageError
+from core.migrations import create_database
 
 
 def ask_for_password() -> str:
@@ -44,6 +49,8 @@ def read_arguments(arguments: list[str] | None) -> argparse.Namespace:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--database", type=Path, required=True, help="the database to change")
     commands = parser.add_subparsers(dest="command", required=True)
+    set_up = commands.add_parser("set-up", help="make a new database, empty or from an older one")
+    set_up.add_argument("--copy-from", type=Path, help="an older database, which is only read")
     create = commands.add_parser("create-accountant", help="create an active accountant")
     create.add_argument("username")
     create.add_argument("full_name")
@@ -59,6 +66,12 @@ def main(arguments: list[str] | None = None) -> int:
     options = read_arguments(arguments)
     path = options.database
     try:
+        if options.command == "set-up":
+            report = create_database(path, options.copy_from)
+            print(f"The database is ready: {path}")
+            for table, check in report.tables.items():
+                print(f"  {table}: {check.rows} row(s)")
+            return 0
         if options.command == "list":
             for user in list_users(path):
                 state = "active" if user.active else "not active"

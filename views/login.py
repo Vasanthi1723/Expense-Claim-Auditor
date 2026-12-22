@@ -1,7 +1,4 @@
-"""Sign in, create an employee account, and sign out.
-
-The normal app does not use this screen yet.
-"""
+"""Sign in, create an employee account, and sign out."""
 
 from pathlib import Path
 
@@ -11,7 +8,7 @@ from core.auth import (
     MIN_PASSWORD_LENGTH, AccountError, User, get_logged_in_user, get_login_stamp, log_in,
     register_employee,
 )
-from views.theme import card, page_header
+from views.theme import SIDEBAR_LOGO, card, page_header
 
 
 def current_user(database: Path) -> User | None:
@@ -39,24 +36,28 @@ def _sign_in(database: Path, username: str, password: str) -> None:
 
 def _show_sign_in(database: Path) -> None:
     with st.form("sign-in", border=False, clear_on_submit=True):
+        st.markdown("**Welcome back**")
         username = st.text_input("Username", autocomplete="username")
         password = st.text_input("Password", type="password", autocomplete="current-password")
         if not st.form_submit_button("Sign in", type="primary", width="stretch"):
             return
     try:
-        _sign_in(database, username, password)
+        with st.spinner("Signing in…"):
+            _sign_in(database, username, password)
     except AccountError as error:
-        st.error(str(error))
+        st.error(str(error), icon=":material/error:")
     else:
         st.rerun()
 
 
 def _show_registration(database: Path) -> None:
     if st.session_state.get("registered"):
-        st.success("Your account was created. An accountant must activate it before you can "
-                   "sign in.")
+        st.success("**Your account was created.** An accountant must activate it before you can "
+                   "sign in.", icon=":material/check_circle:")
         return
     with st.form("register", border=False):
+        st.markdown("**Create your employee account**")
+        st.caption("Next, an accountant activates your account. After that, you can sign in.")
         full_name = st.text_input("Full name", autocomplete="name")
         username = st.text_input("Choose a username", autocomplete="username")
         password = st.text_input("Choose a password", type="password",
@@ -68,22 +69,29 @@ def _show_registration(database: Path) -> None:
         if not st.form_submit_button("Create account", type="primary", width="stretch"):
             return
     if password != repeated:
-        st.error("The two passwords are different.")
+        st.error("The two passwords are different.", icon=":material/error:")
         return
     try:
-        register_employee(database, username, full_name, password)
+        with st.spinner("Creating your account…"):
+            register_employee(database, username, full_name, password)
     except AccountError as error:
-        st.error(str(error))
+        st.error(str(error), icon=":material/error:")
     else:
         st.session_state.registered = True  # Hides the form, so the password is forgotten
         st.rerun()
 
 
 def show_login(database: Path) -> None:
-    _, middle, _ = st.columns([1, 2, 1])
-    with middle:
-        page_header("Expense Claim Auditor", "Sign in to submit or review expense claims.")
-        with card("login"):
+    with st.container(key="login"):
+        brand, form = st.columns(2, gap="medium")
+        with brand, st.container(key="login-brand"):
+            st.image(SIDEBAR_LOGO, width=280)
+            page_header("Expense Claim Auditor", "Sign in to submit or review expense claims.")
+            with st.container(key="login-points"):
+                st.markdown(":material/upload_file: Submit receipts as photos or PDFs")
+                st.markdown(":material/fact_check: Every line is checked against the policy")
+                st.markdown(":material/verified_user: An accountant makes each decision")
+        with form, card("login"):
             sign_in, register = st.tabs(["Sign in", "Create employee account"])
             with sign_in:
                 _show_sign_in(database)

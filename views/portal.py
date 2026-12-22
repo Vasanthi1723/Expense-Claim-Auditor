@@ -1,6 +1,6 @@
 """The signed-in app: login first, then the pages for the person's role.
 
-The normal app does not use this yet. Hiding a page is only for convenience.
+Hiding a page is only for convenience.
 What each person may do is decided in core/access.py.
 """
 
@@ -15,6 +15,7 @@ from views import accountant_dashboard, accountant_manage, accountant_review
 from views import employee_claims, employee_dashboard, employee_submit
 from views.login import current_user, show_login, sign_out
 from views.shared import plain, show_message
+from views.theme import PRODUCT, close_phone_menu_after_choice
 
 
 def _run_portal(database: Path) -> None:
@@ -26,21 +27,26 @@ def _run_portal(database: Path) -> None:
         return st.Page(run, title=title, url_path=url, icon=f":material/{icon}:", default=home)
 
     def employee_pages() -> dict:
-        submit = make_page(employee_submit.show_submit, "Submit a receipt", "submit", "upload_file")
-        claims = make_page(employee_claims.show_my_claims, "My claims", "my-claims", "folder_open")
+        submit = make_page(employee_submit.show_submit, "Submit Expense", "submit", "upload_file")
+        claims = make_page(employee_claims.show_my_claims, "My Claims", "my-claims",
+                           "folder_open")
         # Other screens use these to link to a page
         st.session_state.submit_page, st.session_state.claims_page = submit, claims
         return {"": [make_page(employee_dashboard.show_dashboard, "Dashboard", "home",
                                "dashboard", home=True), submit, claims]}
 
     def accountant_pages() -> dict:
-        review = make_page(accountant_review.show_review, "Review claims", "review", "fact_check")
-        employees = make_page(accountant_manage.show_employees, "Employees", "employees", "group")
+        everything = make_page(accountant_review.show_all_claims, "All Claims", "claims",
+                               "folder_open")
+        review = make_page(accountant_review.show_pending, "Pending Review", "review", "fact_check")
+        employees = make_page(accountant_manage.show_employees, "Employee Management",
+                              "employees", "group")
         st.session_state.review_page, st.session_state.employees_page = review, employees
+        st.session_state.all_claims_page = everything
         return {
             "Overview": [make_page(accountant_dashboard.show_dashboard, "Dashboard", "home",
                                    "dashboard", home=True)],
-            "Claims": [review],
+            "Claims": [everything, review],
             "Manage": [
                 employees,
                 make_page(accountant_manage.show_policy, "Policy", "policy", "tune"),
@@ -56,10 +62,12 @@ def _run_portal(database: Path) -> None:
         show_login(database)
         return
     page = st.navigation(employee_pages() if user.role == Role.EMPLOYEE else accountant_pages())
-    with st.sidebar:
-        st.markdown(f"**{plain(user.full_name)}**")
+    st.set_page_config(page_title=f"{page.title} · {PRODUCT}")
+    with st.sidebar, st.container(key="account", gap="xsmall"):
+        st.markdown(f":material/account_circle: **{plain(user.full_name)}**")
         st.caption(f"{user.role.value.capitalize()} · {plain(user.username)}")
         st.button("Sign out", on_click=sign_out, icon=":material/logout:", width="stretch")
+        close_phone_menu_after_choice()
     show_message()
     page.run()
 
