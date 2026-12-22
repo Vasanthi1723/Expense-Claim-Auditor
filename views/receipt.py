@@ -85,7 +85,7 @@ class Inputs:
             format_func=show, placeholder="Choose", **self._options(name, label))
 
 
-def _show_inputs(receipt: Receipt) -> dict:
+def show_inputs(receipt: Receipt) -> dict:
     """Show the boxes that matter for this category. Hidden fields keep their values."""
     inputs = Inputs(receipt)
     left, right = st.columns(2)
@@ -145,7 +145,7 @@ def _show_inputs(receipt: Receipt) -> dict:
 
 # ---------- Unreadable fields ----------
 
-def _confirm_unreadable(receipt: Receipt) -> list[str]:
+def confirm_unreadable(receipt: Receipt) -> list[str]:
     """Return the fields still not confirmed. Only a tick can remove a field."""
     for warning in get_warnings(receipt):
         st.warning(plain(warning), icon=":material/warning:")
@@ -159,11 +159,16 @@ def _confirm_unreadable(receipt: Receipt) -> list[str]:
 
 # ---------- Saving ----------
 
-def save_correction(claim_id: str, receipt: Receipt, values: dict) -> list[str]:
-    """Save the corrected receipt, then audit every claim again."""
-    corrected = Receipt.model_validate({**receipt.model_dump(), **{
+def apply_values(receipt: Receipt, values: dict) -> Receipt:
+    """Return a corrected copy. Raises ValidationError if a value is not valid."""
+    return Receipt.model_validate({**receipt.model_dump(), **{
         name: [item.model_dump() for item in value] if name == "line_items" else value
         for name, value in values.items()}})
+
+
+def save_correction(claim_id: str, receipt: Receipt, values: dict) -> list[str]:
+    """Save the corrected receipt, then audit every claim again."""
+    corrected = apply_values(receipt, values)
     claim = get_claim_by_id(claim_id)  # Get the latest version before changing it
     claim.receipts = [corrected if r.id == receipt.id else r for r in claim.receipts]
     update_claim(claim_id, claim)
@@ -194,8 +199,8 @@ def show_receipt(claim: Claim, receipt: Receipt) -> None:
         with st.expander("Show the receipt"):
             st.image(st.session_state.photo)
 
-    not_confirmed = _confirm_unreadable(receipt)
-    values = _show_inputs(receipt)
+    not_confirmed = confirm_unreadable(receipt)
+    values = show_inputs(receipt)
     values["unreadable_fields"] = not_confirmed
 
     if st.button("Save and check policy", type="primary", width="stretch"):

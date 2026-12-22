@@ -11,10 +11,10 @@ import pytest
 
 from core import access, auth, database, extractor
 from core.access import (
-    DUPLICATE_REASON, AccessError, ConflictError, NotAllowed, change_policy, correct_receipt,
-    decide_claim, export_csv, find_damaged_claims, get_claim, get_original_receipts, get_policy,
+    DAILY_AI_READS, DUPLICATE_REASON, AccessError, ConflictError, NotAllowed, change_policy,
+    correct_receipt, count_reads_left, decide_claim, export_csv, find_damaged_claims, get_claim, get_original_receipts, get_policy,
     get_receipt_file, link_claim, list_claims, list_employees, list_events, remove_receipt,
-    resubmit_claim, set_employee_active, submit_receipt,
+    resubmit_claim, set_employee_active, start_ai_read, submit_receipt,
 )
 from core.auth import Role, create_accountant, register_employee, set_active
 from core.database import (
@@ -157,6 +157,8 @@ ACCOUNTANT_ONLY = {
 EMPLOYEE_ONLY = {
     "submit_receipt": lambda p, u, c, v: submit(p, u, travel("new")),
     "resubmit_claim": lambda p, u, c, v: resubmit_claim(p, u, c, v),
+    "count_reads_left": lambda p, u, c, v: count_reads_left(p, u),
+    "start_ai_read": lambda p, u, c, v: start_ai_read(p, u, PNG),
 }
 BOTH = {
     **{name: call for name, call in ATTACKS.items() if name != "resubmit_claim"},
@@ -330,6 +332,42 @@ def test_files_are_checked_by_their_content(path, asha):
 def test_small_claim_without_a_receipt_has_no_file(path, asha):
     record = submit(path, asha, travel("small", 100, has_receipt=False), file=None)
     assert get_receipt_file(path, asha, record.claim.id, "small") is None
+
+
+# ---------- Daily limit for the AI ----------
+
+def test_daily_ai_limit_is_separate_for_each_person_and_day(path, asha, ravi, monkeypatch):
+    for used in range(DAILY_AI_READS):
+        assert count_reads_left(path, asha) == DAILY_AI_READS - used
+        start_ai_read(path, asha, PNG)
+    with pytest.raises(AccessError, match="for today"):
+        start_ai_read(path, asha, PNG)
+    assert count_reads_left(path, asha) == 0
+    assert count_reads_left(path, ravi) == DAILY_AI_READS
+
+    class Tomorrow(date):
+        @classmethod
+        def today(cls):
+            return cls(2999, 1, 1)
+    monkeypatch.setattr(access, "date", Tomorrow)
+    start_ai_read(path, asha, PNG)
+
+
+def test_uploads_sent_together_cannot_pass_the_daily_limit(path, asha):
+    def read(_):
+        try:
+            start_ai_read(path, asha, PNG)
+            return True
+        except AccessError:
+            return False
+    with ThreadPoolExecutor(6) as pool:
+        assert sum(pool.map(read, range(DAILY_AI_READS + 8))) == DAILY_AI_READS
+
+
+def test_a_file_of_the_wrong_type_is_not_counted(path, asha):
+    with pytest.raises(AccessError, match="JPG, PNG or PDF"):
+        start_ai_read(path, asha, b"MZ not a receipt")
+    assert count_reads_left(path, asha) == DAILY_AI_READS
 
 
 # ---------- Limits and duplicates ----------

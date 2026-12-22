@@ -12,7 +12,7 @@ that does not exist, so nobody can find out which claims exist.
 
 import logging
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -31,6 +31,10 @@ OPEN_STATUSES = (ClaimStatus.NEEDS_REVIEW, ClaimStatus.INFO_REQUESTED)
 DECISIONS = (ClaimStatus.APPROVED, ClaimStatus.REJECTED, ClaimStatus.INFO_REQUESTED)
 # Details that nobody can change when correcting a receipt
 FIXED_FIELDS = ("id", "employee_name", "submitted_on", "file_name", "has_receipt")
+
+# Each employee's uploads that may be sent to Gemini or Groq in one day. The free
+# Gemini quota is shared by everyone, so one person must not use all of it.
+DAILY_AI_READS = 10
 
 DUPLICATE_REASON = "This looks like a bill that was already claimed"
 SELECT_CLAIMS = ("SELECT claims.id, claims.data, claims.version, claims.owner_id, users.username "
@@ -271,6 +275,36 @@ def _find_media_type(content: bytes) -> str:
     if b"%PDF-" in content[:1024]:
         return "application/pdf"
     raise AccessError("Please use a JPG, PNG or PDF file.")
+
+
+def _reads_today(connection, user: User) -> int:
+    row = connection.execute("SELECT reads FROM ai_reads WHERE user_id = ? AND day = ?",
+                             (user.id, date.today().isoformat())).fetchone()
+    return row["reads"] if row else 0
+
+
+def count_reads_left(path: Path, user: User) -> int:
+    with open_accounts(path, only_reading=True) as connection:
+        user = _require(connection, user, Role.EMPLOYEE)
+        return max(DAILY_AI_READS - _reads_today(connection, user), 0)
+
+
+def start_ai_read(path: Path, user: User, file: bytes) -> None:
+    """Check the file and count it. Always call this before Gemini or Groq.
+
+    It is counted first, so uploads sent together cannot pass the limit. A
+    reading that fails still counts, because it may have used the AI quota.
+    """
+    _find_media_type(file)
+    with open_accounts(path) as connection:
+        user = _require(connection, user, Role.EMPLOYEE)
+        if _reads_today(connection, user) >= DAILY_AI_READS:
+            raise AccessError(f"You have used your {DAILY_AI_READS} receipt readings for today. "
+                              "Please try again tomorrow.")
+        connection.execute(
+            "INSERT INTO ai_reads (user_id, day, reads) VALUES (?, ?, 1) "
+            "ON CONFLICT (user_id, day) DO UPDATE SET reads = reads + 1",
+            (user.id, date.today().isoformat()))
 
 
 def submit_receipt(path: Path, user: User, receipt: Receipt,

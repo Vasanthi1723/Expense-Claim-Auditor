@@ -7,6 +7,7 @@ Version 0 is the original database. Version 1 adds:
   users          accounts, with a role of employee or accountant
   claim_events   who did what to a claim, and their comment
   receipt_files  the uploaded photo or PDF
+  ai_reads       how many receipts each person asked the AI to read each day
   claims         two new columns: owner_id and version
 
 Existing claims are not changed. They have no owner until one is chosen.
@@ -62,6 +63,12 @@ UPGRADE_STEPS = [
         media_type TEXT NOT NULL,
         content BLOB NOT NULL,
         PRIMARY KEY (claim_id, receipt_id)
+    )""",
+    """CREATE TABLE ai_reads (
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        day TEXT NOT NULL,
+        reads INTEGER NOT NULL,
+        PRIMARY KEY (user_id, day)
     )""",
 ]
 
