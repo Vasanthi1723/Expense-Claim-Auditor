@@ -78,7 +78,7 @@ def _open_database():
             connection.close()
 
 
-def _check_claim(claim: Claim) -> Claim:
+def check_claim(claim: Claim) -> Claim:
     """Check every value again, because edits in the app could have broken one."""
     try:
         checked = Claim.model_validate(claim.model_dump(warnings=False))
@@ -98,7 +98,7 @@ def _check_claim(claim: Claim) -> Claim:
     return checked
 
 
-def _keep_original_receipts(connection, claim: Claim) -> None:
+def keep_original_receipts(connection, claim: Claim) -> None:
     """Store receipts we have not seen before. Existing originals never change."""
     connection.executemany(
         "INSERT OR IGNORE INTO original_receipts (claim_id, receipt_id, data) VALUES (?, ?, ?)",
@@ -110,14 +110,14 @@ def _keep_original_receipts(connection, claim: Claim) -> None:
 
 def save_claim(claim: Claim) -> None:
     """Save a claim. If its ID is already saved, replace it instead of adding a copy."""
-    claim = _check_claim(claim)
+    claim = check_claim(claim)
     with _open_database() as connection:
         connection.execute(
             "INSERT INTO claims (id, data) VALUES (?, ?) "
             "ON CONFLICT (id) DO UPDATE SET data = excluded.data",
             (claim.id, claim.model_dump_json()),
         )
-        _keep_original_receipts(connection, claim)
+        keep_original_receipts(connection, claim)
 
 
 def load_claims() -> list[Claim]:
@@ -159,7 +159,7 @@ def get_claim_by_id(claim_id: str) -> Claim | None:
 
 def update_claim(claim_id: str, updated_claim: Claim) -> None:
     """Replace a saved claim. It never creates a new one."""
-    updated_claim = _check_claim(updated_claim)
+    updated_claim = check_claim(updated_claim)
     if updated_claim.id != claim_id:
         raise StorageError("The claim was not updated. Its ID cannot be changed.")
     with _open_database() as connection:
@@ -167,7 +167,7 @@ def update_claim(claim_id: str, updated_claim: Claim) -> None:
             "UPDATE claims SET data = ? WHERE id = ?", (updated_claim.model_dump_json(), claim_id))
         if cursor.rowcount == 0:
             raise StorageError(f"Claim {claim_id} was not found, so it was not updated.")
-        _keep_original_receipts(connection, updated_claim)
+        keep_original_receipts(connection, updated_claim)
 
 
 def delete_claim(claim_id: str) -> bool:
@@ -190,24 +190,27 @@ def load_original_receipts(claim_id: str) -> list[Receipt]:
 
 # ---------- Policy ----------
 
-def save_policy(policy: Policy) -> None:
+def write_policy(connection, policy: Policy) -> None:
     try:
         policy = Policy.model_validate(policy.model_dump(warnings=False))
     except ValidationError as error:
         places = ", ".join(".".join(map(str, e["loc"])) for e in error.errors())
         raise StorageError(f"The policy was not saved. Please check: {places}") from error
+    connection.execute(
+        "INSERT INTO settings (name, data) VALUES ('policy', ?) "
+        "ON CONFLICT (name) DO UPDATE SET data = excluded.data",
+        (policy.model_dump_json(),),
+    )
+
+
+def save_policy(policy: Policy) -> None:
     with _open_database() as connection:
-        connection.execute(
-            "INSERT INTO settings (name, data) VALUES ('policy', ?) "
-            "ON CONFLICT (name) DO UPDATE SET data = excluded.data",
-            (policy.model_dump_json(),),
-        )
+        write_policy(connection, policy)
 
 
-def load_policy() -> Policy:
+def read_policy(connection) -> Policy:
     """Return the saved policy, or the default if none is saved."""
-    with _open_database() as connection:
-        row = connection.execute("SELECT data FROM settings WHERE name = 'policy'").fetchone()
+    row = connection.execute("SELECT data FROM settings WHERE name = 'policy'").fetchone()
     if row is None:
         return load_default_policy()
     try:
@@ -215,3 +218,8 @@ def load_policy() -> Policy:
     except ValidationError as error:
         # Do not quietly use the default, because its limits could be different
         raise StorageError("The saved policy is damaged. Please save it again.") from error
+
+
+def load_policy() -> Policy:
+    with _open_database() as connection:
+        return read_policy(connection)

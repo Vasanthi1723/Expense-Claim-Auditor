@@ -19,7 +19,8 @@ from enum import Enum
 
 from core.duplicates import find_duplicates
 from core.models import (
-    AuditResult, Category, CustomRule, ItemKind, Outcome, Policy, Receipt, TierLimits,
+    AuditResult, Category, Claim, ClaimStatus, CustomRule, ItemKind, Outcome, OwnedReceipt,
+    Policy, Receipt, TierLimits,
 )
 from core.text_tools import contains_phrase, rupees_from_words, split_words
 
@@ -268,6 +269,9 @@ def _breakfast_already_paid(receipt: Receipt, line: Line, receipts: list[Receipt
 # ---------- Step 3: missing or contradictory details ----------
 
 def _employee(receipt: Receipt) -> str:
+    """Accounts keep two people with the same name apart. Older claims only have a name."""
+    if isinstance(receipt, OwnedReceipt):
+        return f"#{receipt.owner_id}"  # split_words removes "#", so no name can equal this
     return " ".join(split_words(receipt.employee_name))
 
 
@@ -643,6 +647,33 @@ def check_claims(receipts: list[Receipt], policy: Policy) -> list[AuditResult]:
             else:
                 results.append(_check_line(receipt, line, receipts, policy, used))
     return results
+
+
+def _decisions(results: list[AuditResult]) -> list[tuple]:
+    return [(r.receipt_id, r.line_index, r.outcome, r.claimed_amount, r.allowed_amount)
+            for r in results]
+
+
+def update_results(claims: list[Claim],
+                   results: list[AuditResult]) -> tuple[list[Claim], list[Claim]]:
+    """Put new results into the claims. Return (changed claims, claims sent back).
+
+    If the result of an approved or rejected claim changes, it goes back to
+    Needs Review, because the decision was made on different results.
+    """
+    changed, sent_back = [], []
+    for claim in claims:
+        ids = {receipt.id for receipt in claim.receipts}
+        new_results = [r for r in results if r.receipt_id in ids]
+        if new_results == claim.results:
+            continue
+        decided = claim.status in (ClaimStatus.APPROVED, ClaimStatus.REJECTED)
+        if decided and _decisions(new_results) != _decisions(claim.results):
+            claim.status = ClaimStatus.NEEDS_REVIEW
+            sent_back.append(claim)
+        claim.results = new_results
+        changed.append(claim)
+    return changed, sent_back
 
 
 def employees_needing_finance_head(receipts: list[Receipt], policy: Policy) -> list[tuple[str, str]]:

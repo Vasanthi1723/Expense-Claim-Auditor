@@ -54,6 +54,7 @@ class ClaimStatus(str, Enum):
     """The final decision made by a person in finance."""
 
     NEEDS_REVIEW = "Needs Review"
+    INFO_REQUESTED = "Info Requested"  # Waiting for the employee
     APPROVED = "Approved"
     REJECTED = "Rejected"
 
@@ -110,6 +111,15 @@ class Receipt(BaseModel):
 
     # Names of fields that Gemini could not read clearly
     unreadable_fields: list[str] = Field(default_factory=list)
+
+
+class OwnedReceipt(Receipt):
+    """A receipt and the account it belongs to. Only used while checking the rules.
+
+    This is separate from Receipt because the AI is asked for Receipt's fields.
+    """
+
+    owner_id: int
 
 
 # ---------- Audit results and claims ----------

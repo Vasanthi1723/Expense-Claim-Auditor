@@ -129,7 +129,7 @@ def _now() -> datetime:
 
 
 @contextmanager
-def _open_accounts(path: Path):
+def open_accounts(path: Path, only_reading: bool = False):
     """Open an upgraded database. Save every change, or none if something fails."""
     try:
         address = f"{Path(path).resolve().as_uri()}?mode=rw"  # Never creates a new file
@@ -138,7 +138,9 @@ def _open_accounts(path: Path):
             connection.row_factory = sqlite3.Row
             if connection.execute("PRAGMA user_version").fetchone()[0] != LATEST_VERSION:
                 raise StorageError("This database has not been upgraded for user accounts.")
-            connection.execute("BEGIN IMMEDIATE")  # Changes from two people cannot mix
+            connection.execute("PRAGMA foreign_keys = ON")
+            # IMMEDIATE makes a second person wait, so two changes cannot mix
+            connection.execute("BEGIN" if only_reading else "BEGIN IMMEDIATE")
             try:
                 yield connection
                 connection.execute("COMMIT")
@@ -150,7 +152,7 @@ def _open_accounts(path: Path):
         raise StorageError(f"The accounts could not be used: {error}") from error
 
 
-def _to_user(row) -> User:
+def to_user(row) -> User:
     return User(row["id"], row["username"], row["full_name"], Role(row["role"]),
                 bool(row["active"]))
 
@@ -164,14 +166,14 @@ def _create_user(path, username, full_name, password, role: Role, active: bool) 
     username, full_name = _check_username(username), _check_full_name(full_name)
     _check_password(password, username)
     password_hash = hash_password(password)
-    with _open_accounts(path) as connection:
+    with open_accounts(path) as connection:
         if _find(connection, username):
             raise AccountError("That username is already taken.")
         connection.execute(
             "INSERT INTO users (username, full_name, password_hash, role, active, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?)",
             (username, full_name, password_hash, role.value, int(active), _now().isoformat()))
-        return _to_user(_find(connection, username))
+        return to_user(_find(connection, username))
 
 
 # ---------- Accounts ----------
@@ -187,13 +189,13 @@ def create_accountant(path: Path, username: str, full_name: str, password: str) 
 
 
 def set_active(path: Path, username: str, active: bool) -> User:
-    with _open_accounts(path) as connection:
+    with open_accounts(path) as connection:
         connection.execute("UPDATE users SET active = ? WHERE username = ?",
                            (int(active), username.strip().lower()))
         row = _find(connection, username)
         if row is None:
             raise AccountError("There is no account with that username.")
-        return _to_user(row)
+        return to_user(row)
 
 
 def reset_password(path: Path, username: str, password: str) -> User:
@@ -201,18 +203,18 @@ def reset_password(path: Path, username: str, password: str) -> User:
     username = username.strip().lower()
     _check_password(password, username)
     password_hash = hash_password(password)
-    with _open_accounts(path) as connection:
+    with open_accounts(path) as connection:
         connection.execute("UPDATE users SET password_hash = ?, failed_logins = 0, "
                            "locked_until = NULL WHERE username = ?", (password_hash, username))
         row = _find(connection, username)
         if row is None:
             raise AccountError("There is no account with that username.")
-        return _to_user(row)
+        return to_user(row)
 
 
 def list_users(path: Path) -> list[User]:
-    with _open_accounts(path) as connection:
-        return [_to_user(row) for row in connection.execute("SELECT * FROM users ORDER BY id")]
+    with open_accounts(path, only_reading=True) as connection:
+        return [to_user(row) for row in connection.execute("SELECT * FROM users ORDER BY id")]
 
 
 # ---------- Login ----------
@@ -222,7 +224,7 @@ def _count_attempt(path: Path, username: str) -> tuple[str | None, bool]:
 
     Counting first means that many tries sent together cannot pass the limit.
     """
-    with _open_accounts(path) as connection:
+    with open_accounts(path) as connection:
         row = _find(connection, username)
         if row is None:
             return None, False
@@ -250,7 +252,7 @@ def log_in(path: Path, username: str, password: str) -> User:
     correct = verify_password(password, saved_hash or _dummy_hash())
     if not (correct and allowed):
         raise AccountError(LOGIN_FAILED)
-    with _open_accounts(path) as connection:
+    with open_accounts(path) as connection:
         # The hash is checked again in case the password was reset a moment ago
         connection.execute("UPDATE users SET failed_logins = 0, locked_until = NULL "
                            "WHERE username = ? AND password_hash = ?",
@@ -258,7 +260,7 @@ def log_in(path: Path, username: str, password: str) -> User:
         row = _find(connection, username)
         if row is None or row["password_hash"] != saved_hash:
             raise AccountError(LOGIN_FAILED)
-        user = _to_user(row)
+        user = to_user(row)
     if not user.active:  # Only shown to someone who knows the password
         raise AccountError(NOT_ACTIVE)
     return user
@@ -270,7 +272,7 @@ def _stamp(password_hash: str) -> str:
 
 def get_login_stamp(path: Path, user_id: int) -> str:
     """Return a value that changes when the password does. Keep it with the login."""
-    with _open_accounts(path) as connection:
+    with open_accounts(path, only_reading=True) as connection:
         row = connection.execute("SELECT password_hash FROM users WHERE id = ?",
                                  (user_id,)).fetchone()
     return _stamp(row["password_hash"]) if row else ""
@@ -278,9 +280,9 @@ def get_login_stamp(path: Path, user_id: int) -> str:
 
 def get_logged_in_user(path: Path, user_id: int, stamp: str) -> User | None:
     """Return the user, or None if the account is off or its password has changed."""
-    with _open_accounts(path) as connection:
+    with open_accounts(path, only_reading=True) as connection:
         row = connection.execute("SELECT * FROM users WHERE id = ? AND active = 1",
                                  (user_id,)).fetchone()
     if row is None or not hmac.compare_digest(_stamp(row["password_hash"]), stamp):
         return None
-    return _to_user(row)
+    return to_user(row)

@@ -6,7 +6,7 @@ import streamlit as st
 
 from core.database import load_claims, load_policy, update_claim
 from core.models import AuditResult, Claim, ClaimStatus, Outcome, Receipt
-from core.rules import check_claims
+from core.rules import check_claims, update_results
 
 # Colour and icon for each outcome. The words are always shown too, so nobody
 # has to rely on colour alone.
@@ -19,6 +19,7 @@ OUTCOME_STYLES = {
 }
 STATUS_STYLES = {
     ClaimStatus.NEEDS_REVIEW: ("blue", ":material/hourglass_empty:"),
+    ClaimStatus.INFO_REQUESTED: ("orange", ":material/help:"),
     ClaimStatus.APPROVED: ("green", ":material/check_circle:"),
     ClaimStatus.REJECTED: ("red", ":material/cancel:"),
 }
@@ -60,11 +61,6 @@ def claim_totals(claim: Claim) -> tuple[float, float, int]:
     return claimed, allowed, sum(r.allowed_amount is None for r in claim.results)
 
 
-def _decisions(results: list[AuditResult]) -> list[tuple]:
-    return [(r.receipt_id, r.line_index, r.outcome, r.claimed_amount, r.allowed_amount)
-            for r in results]
-
-
 def audit_all_claims() -> list[str]:
     """Check every claim together, so duplicates and daily caps are found.
 
@@ -74,21 +70,10 @@ def audit_all_claims() -> list[str]:
     """
     claims = load_claims()
     receipts = [receipt for claim in claims for receipt in claim.receipts]
-    results = check_claims(receipts, load_policy())
-
-    sent_back = []
-    for claim in claims:
-        ids = {receipt.id for receipt in claim.receipts}
-        new_results = [r for r in results if r.receipt_id in ids]
-        if new_results == claim.results:
-            continue
-        changed = _decisions(new_results) != _decisions(claim.results)
-        if changed and claim.status != ClaimStatus.NEEDS_REVIEW:
-            claim.status = ClaimStatus.NEEDS_REVIEW
-            sent_back.append(claim.employee_name)
-        claim.results = new_results
+    changed, sent_back = update_results(claims, check_claims(receipts, load_policy()))
+    for claim in changed:
         update_claim(claim.id, claim)
-    return sent_back
+    return [claim.employee_name for claim in sent_back]
 
 
 def sent_back_text(names: list[str]) -> str:
